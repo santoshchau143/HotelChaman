@@ -1,5 +1,7 @@
 # Final implementation report
 
+Phase 6 replaced email OTP and Programmable Messaging with mobile-only Twilio Verify. Password login remains available, and booking requires mobile verification in every environment. Actual SMS delivery is **DEFERRED — PAID PROVIDER REQUIRED**. See the [Phase 6 final report](PHASE_6_FINAL_REPORT.md).
+
 Phase 5C rechecked the staged release and reran the local regressions. The release gate requires the actual administrator rotation and a final post-rotation audit.
 
 Phase 5B reran the 33 Node and nine Chromium cases and checked the authorized GitHub repository, local Git refs and candidate files. Release still depends on the verified private administrator rotation.

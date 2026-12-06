@@ -37,12 +37,10 @@ The local audit checks key presence only. Use provider-generated credentials in 
 | Application URL | Configured for `http://localhost:3000`. | Local PASS. |
 | JWT and OTP secrets | Present, distinct and at least 32 bytes each. | Local PASS. |
 | Razorpay | All three provider keys absent. | Injected mocks PASS; provider NOT RUN. |
-| Gmail SMTP | Neither credential configured. | Provider NOT RUN. |
-| Twilio SMS | All three provider keys absent. | Injected mocks PASS; provider NOT RUN. |
+| Twilio Verify SMS | Live activation deferred. | DEFERRED — PAID PROVIDER REQUIRED. |
 
 1. **Razorpay**. Use your Razorpay account's Test Mode, generate a key pair and add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Generate a distinct webhook secret and put it in `RAZORPAY_WEBHOOK_SECRET`. When an approved HTTPS test endpoint is available, configure its `/api/payments/webhook` path for `payment.captured`, `payment.failed` and `refund.processed`. Keep the local and test checkout on test keys. [Razorpay API keys](https://razorpay.com/docs/payments/dashboard/account-settings/api-keys/) · [Razorpay webhooks](https://razorpay.com/docs/webhooks/)
-2. **Gmail SMTP**. Enable 2-Step Verification on the intended sender account and use its app-password settings if enabled by account policy. Save the mailbox address in `GMAIL_SMTP_USER` and the generated app password in `GMAIL_SMTP_APP_PASSWORD`. The app uses TLS on smtp.gmail.com port 465. [Google app passwords](https://support.google.com/accounts/answer/185833)
-3. **Twilio**. Use the intended account or subaccount's Account SID and Auth Token. Create or select a Messaging Service with an approved sender for the destination and add its Messaging Service SID. Save them in `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_MESSAGING_SERVICE_SID`. Review current India sender and delivery requirements with Twilio before enabling SMS. [Twilio Messaging Services](https://www.twilio.com/docs/messaging/services)
+2. **Twilio Verify**. Follow the [setup guide](TWILIO_SETUP_GUIDE.md) after provider activation approval. No OTP delivery is enabled with incomplete configuration.
 
 ## Git on Windows
 

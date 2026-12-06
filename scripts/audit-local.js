@@ -15,7 +15,7 @@ const present = key => Boolean(env[key]?.trim())
 const admin = ["ADMIN_NAME", "ADMIN_EMAIL", "ADMIN_PHONE", "ADMIN_PASSWORD"]
 const groups = {
   admin, razorpay: ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"],
-  gmail: ["GMAIL_SMTP_USER", "GMAIL_SMTP_APP_PASSWORD"], twilio: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_MESSAGING_SERVICE_SID"]
+  twilio: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"]
 }
 console.log(JSON.stringify({
   environment: {

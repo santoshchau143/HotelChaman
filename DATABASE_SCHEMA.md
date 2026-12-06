@@ -12,7 +12,7 @@ The local database is `grand_hotel_chaman` on MongoDB port 27017. Mongoose disab
 | payments | Booking and guest references, provider, amount, status, timestamps and refund amounts. Partial unique provider payment ID and partial unique counter payment per booking. |
 | services | Unique slug, label, description, local images, display order and active status. |
 | enquiries | Unique reference and request key, optional guest, required service, contact and event data, status and internal note. |
-| otpchallenges | Unique challenge ID, hashed purpose-specific OTP, attempt counter, expiry, consumption time and optional reset grant digest. Expiration index on expiresAt. |
+| otpchallenges | Unique challenge ID, Twilio verification SID, account/phone/purpose/version binding, attempt counter, code expiry and consumption, optional reset-grant HMAC and TTL on expiresAt. A partial unique active-phone index serializes shared provider sessions. Legacy records expire under the existing TTL. |
 | notifications | Type, title, related record and read time. Unique event type plus related ID. |
 | hotelsettings | Singleton name, contacts, times, policies, cancellation configuration and tax basis points. |
 | ratelimits | Unique hashed bucket key, count and expiration index. |

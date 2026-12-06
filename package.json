@@ -25,11 +25,11 @@
     "lucide-react": "*",
     "mongoose": "^9.0.0",
     "next": "^16.0.0",
-    "nodemailer": "*",
     "pdfkit": "0.21.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "sharp": "*"
+    "sharp": "*",
+    "twilio": "^6.4.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

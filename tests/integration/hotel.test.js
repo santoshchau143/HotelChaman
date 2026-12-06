@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs"
 import jwt from "jsonwebtoken"
 import mongoose from "mongoose"
 import { connectDB } from "../../src/lib/db.js"
-import { Admin, Booking, Enquiry, Guest, HotelSettings, Notification, OTPChallenge, Payment, Room, Service } from "../../src/models/index.js"
+import { Admin, Booking, Enquiry, Guest, HotelSettings, Notification, OTPChallenge, Payment, Room, Service, RateLimit } from "../../src/models/index.js"
 import { availability, createBooking, createCategoryBooking, findBooking, recordCounterPayment, recordCounterRefund, transitionBooking } from "../../src/services/booking.js"
 import { changePassword, login, registerGuest, sessionAccount, signSession } from "../../src/services/auth.js"
 import { requestOtp, resetPassword, verifyOtp } from "../../src/services/otp.js"
@@ -16,12 +16,19 @@ import { setupAdmin, setupDatabase, seedDemo, seedProvisionalRooms, seedServices
 import { adminList, dashboard, guestStatus, saveRoom, saveSettings, updateEnquiry } from "../../src/services/admin.js"
 import { submitEnquiry } from "../../src/services/enquiries.js"
 import { receiptDetails, receiptPDF } from "../../src/services/receipt.js"
-import { hotelToday } from "../../src/lib/validation.js"
+import { hash, hotelToday } from "../../src/lib/validation.js"
 import { isolatedTestEnvironment } from "../support/isolated-db.js"
+import { mockVerify, testCode } from "../support/mock-verify.js"
 
 const password = "FixturePass123!"
 const adminInput = { ADMIN_NAME: "Integration administrator", ADMIN_PHONE: "9800000001", ADMIN_EMAIL: "integration@example.test", ADMIN_PASSWORD: password }
-const asGuest = (phone, fullName) => ({ fullName, phone, password, confirmPassword: password })
+const asGuest = (phone, fullName) => ({ fullName, phone, password, confirmPassword: password, smsConsent: true })
+async function verifyMobile(account, delivery, type = "guest") {
+  const { challengeId } = await requestOtp({}, "setup-verify", account, delivery, type)
+  await verifyOtp({challengeId, code: testCode}, "setup-verify", account, delivery, type)
+  return (type === "admin" ? Admin : Guest).findById(account._id).lean()
+}
+const elapsedCooldown = phone => RateLimit.updateOne({ key: "verify-resend:" + hash(phone) }, { $set: { expiresAt: new Date(0) } })
 const future = days => new Date(Date.parse(hotelToday() + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10)
 let first, second, admin, room
 const bookingInput = (start, end, paymentMethod = "PAY_AT_COUNTER") => ({
@@ -38,8 +45,9 @@ before(async () => {
   assert.equal(await setupAdmin(adminInput), true)
   admin = await Admin.findOne({ email: adminInput.ADMIN_EMAIL }).lean()
   room = await Room.findOne({ roomType: "AC" }).lean()
-  first = await registerGuest(asGuest("9000000001", "First Guest"), "setup")
-  second = await registerGuest(asGuest("9000000002", "Second Guest"), "setup")
+  const delivery = mockVerify()
+  first = await verifyMobile(await registerGuest(asGuest("9000000001", "First Guest"), "setup"), delivery)
+  second = await verifyMobile(await registerGuest(asGuest("9000000002", "Second Guest"), "setup"), delivery)
 })
 after(async () => { await mongoose.disconnect() })
 
@@ -74,25 +82,27 @@ test("admin email/mobile login, guest separation and persistent throttling", asy
   await assert.rejects(login("guest", { identifier: "9010000001", password }, "other"), { status: 429 })
 })
 test("OTP expiry, single use, reset grant and session invalidation", async () => {
-  let code
-  const mock = { available: () => true, send: async (_channel, _target, value) => { code = value } }
-  const expired = await requestOtp({ accountType: "guest", identifier: first.phone }, "otp", null, mock)
-  await OTPChallenge.updateOne({ challengeId: expired.challengeId }, { $set: { expiresAt: new Date(0) } })
-  await assert.rejects(verifyOtp({ challengeId: expired.challengeId, code }, "otp"), /expired/)
-  const valid = await requestOtp({ accountType: "guest", identifier: second.phone }, "otp", null, mock)
-  const responses = await Promise.allSettled([1, 2].map(() => verifyOtp({ challengeId: valid.challengeId, code }, "otp")))
+  const mock = mockVerify()
+  const oldGuest = await registerGuest(asGuest("9000000042", "Recovering Guest"), "setup")
+  const expiredGuest = await registerGuest(asGuest("9000000043", "Expired Guest"), "setup")
+  const expired = await requestOtp({ accountType: "guest", identifier: expiredGuest.phone }, "otp", null, mock)
+  await OTPChallenge.updateOne({ challengeId: expired.challengeId }, { $set: { codeExpiresAt: new Date(0) } })
+  await assert.rejects(verifyOtp({ challengeId: expired.challengeId, code: testCode }, "otp", null, mock), /expired/)
+  assert.equal(mock.checks, 0)
+  const valid = await requestOtp({ accountType: "guest", identifier: oldGuest.phone }, "otp", null, mock)
+  const responses = await Promise.allSettled([1, 2].map(() => verifyOtp({ challengeId: valid.challengeId, code: testCode }, "otp", null, mock)))
   const passed = responses.filter(vote => vote.status === "fulfilled")
   assert.equal(passed.length, 1)
   const input = { challengeId: valid.challengeId, grant: passed[0].value.grant, password: "ChangedGuest123!", confirmPassword: "ChangedGuest123!" }
-  const oldToken = signSession("guest", second)
+  const oldToken = signSession("guest", oldGuest)
   await assert.rejects(resetPassword({ ...input, grant: "b".repeat(64) }, "otp"), /invalid/)
   await resetPassword(input, "otp")
   await assert.rejects(resetPassword(input, "otp"), /expired|used/)
   await assert.rejects(sessionAccount({ cookies: { get: () => ({ value: oldToken }) } }, "guest"), { status: 401 })
-  assert.ok((await Guest.findById(second._id)).phoneVerifiedAt)
+  assert.ok((await Guest.findById(oldGuest._id)).phoneVerifiedAt)
   const newGuest = await registerGuest(asGuest("9000000044", "Verified Guest"), "setup")
   const challenge = await requestOtp({}, "otp", newGuest, mock)
-  assert.equal((await verifyOtp({ challengeId: challenge.challengeId, code }, "otp", newGuest)).verified, true)
+  assert.equal((await verifyOtp({ challengeId: challenge.challengeId, code: testCode }, "otp", newGuest, mock)).verified, true)
   assert.ok((await Guest.findById(newGuest._id)).phoneVerifiedAt)
 })
 test("concurrency, ownership, checkout boundary, capacity, history, counter and PDF", async () => {
@@ -335,20 +345,18 @@ test("OTP resend, guess limit and reset grant expiry are enforced with mock deli
   const accounts = await Promise.all(["9000000202", "9000000203"].map((phone, index) =>
     registerGuest(asGuest(phone, "OTP Audit Guest " + index), "audit")
   ))
-  let otp
-  let deliveries = 0
-  const delivery = { available: () => true, send: async (_channel, _address, code) => { otp = code; deliveries++ } }
+  const delivery = mockVerify()
   const request = account => requestOtp({ accountType: "guest", identifier: account.phone }, "otp-audit", null, delivery)
   const { challengeId } = await request(accounts[0])
   await assert.rejects(request(accounts[0]), { status: 429 })
-  assert.equal(deliveries, 1)
+  assert.equal(delivery.sends, 1)
   for (let guess = 0; guess < 5; guess++) {
-    await assert.rejects(verifyOtp({ challengeId, code: otp === "000000" ? "000001" : "000000" }, "otp-audit"), { status: 400 })
+    await assert.rejects(verifyOtp({ challengeId, code: "000000" }, "otp-audit", null, delivery), { status: 400 })
   }
-  await assert.rejects(verifyOtp({ challengeId, code: otp }, "otp-audit"), { status: 400 })
+  await assert.rejects(verifyOtp({ challengeId, code: testCode }, "otp-audit", null, delivery), { status: 400 })
   assert.equal((await OTPChallenge.findOne({ challengeId }).lean()).attempts, 5)
   const reset = await request(accounts[1])
-  const { grant } = await verifyOtp({ challengeId: reset.challengeId, code: otp }, "otp-audit")
+  const { grant } = await verifyOtp({ challengeId: reset.challengeId, code: testCode }, "otp-audit", null, delivery)
   await OTPChallenge.updateOne({ challengeId: reset.challengeId }, { $set: { resetExpiresAt: new Date(0) } })
   await assert.rejects(resetPassword({ challengeId: reset.challengeId, grant, password, confirmPassword: password }, "otp-audit"), /expired/)
   assert.equal(String((await login("guest", { identifier: accounts[1].phone, password }, "otp-audit"))._id), String(accounts[1]._id))
@@ -396,7 +404,7 @@ test("hotel settings use validated persisted values and production statistics ex
     assert.equal(snapshot.totalRooms, await Room.countDocuments(real))
     assert.equal(snapshot.activeRooms, await Room.countDocuments({ ...real, isActive: true, operationalStatus: "ACTIVE" }))
     assert.equal((await availability({ checkInDate: future(84), checkOutDate: future(85), numberOfGuests: 1 })).some(room => room.isDemo), false)
-    await assert.rejects(createBooking(first, bookingInput(84, 85)), { status: 403 })
+    await assert.rejects(createBooking(first, bookingInput(84, 85)), { status: 409 })
   } finally {
     process.env.NODE_ENV = previous
   }
@@ -640,5 +648,132 @@ test("management filters and dashboard reflect the fixture records without guest
     assert.equal(after[metric], before[metric], metric)
   }
   assert.ok(after.recent.some(item => String(item.relatedEntityId) === bookingId))
+})
+
+test("consent, mobile formats and verification are required for new guest bookings in development", async () => {
+  const input = asGuest("9000000305", "Pending Verification Guest")
+  await assert.rejects(registerGuest({ ...input, smsConsent: false }, "pending"), { status: 400 })
+  await assert.rejects(registerGuest({ ...input, phone: "+449000000305" }, "pending"), { status: 400 })
+  const guest = await registerGuest(input, "pending")
+  assert.ok(guest.smsConsentAt)
+  await assert.rejects(createBooking(guest, bookingInput(155, 156)), { code: "PHONE_REQUIRED" })
+  await assert.rejects(createCategoryBooking(guest, { roomType: "AC", maxTotalAmountInPaise: 65000,
+    checkInDate: future(155), checkOutDate: future(156), numberOfGuests: 2, paymentMethod: "PAY_AT_COUNTER",
+    idempotencyKey: randomUUID() }), { code: "PHONE_REQUIRED" })
+  const verified = await verifyMobile(guest, mockVerify())
+  assert.equal((await createBooking(verified, bookingInput(155, 156))).bookingStatus, "CONFIRMED")
+})
+
+test("resends reuse the same challenge, retaining expiry and attempts across delivery", async () => {
+  const guest = await registerGuest(asGuest("9000000306", "Resending Guest"), "resends")
+  const provider = mockVerify()
+  const sent = await requestOtp({}, "resends", guest, provider)
+  await assert.rejects(requestOtp({}, "resends", guest, provider), { code: "OTP_COOLDOWN" })
+  await assert.rejects(verifyOtp({ challengeId: sent.challengeId, code: "000000" }, "resends", guest, provider), { code: "OTP_INVALID" })
+  const before = await OTPChallenge.findOne({ challengeId: sent.challengeId }).lean()
+  for (let resend = 0; resend < 3; resend++) {
+    await elapsedCooldown(guest.phone)
+    const retry = await requestOtp({}, "resends", guest, provider)
+    assert.equal(retry.challengeId, sent.challengeId)
+    assert.equal(+retry.expiresAt, +sent.expiresAt)
+  }
+  await elapsedCooldown(guest.phone)
+  await assert.rejects(requestOtp({}, "resends", guest, provider), { status: 429 })
+  const after = await OTPChallenge.findOne({ challengeId: sent.challengeId }).lean()
+  assert.equal(after.attempts, 1)
+  assert.equal(after.providerSid, before.providerSid)
+  assert.equal(Object.hasOwn(after, "otpDigest"), false)
+  assert.equal(provider.sends, 4)
+})
+
+test("OTP request limits fail closed without credentials, and provider timeout is sanitized", async () => {
+  const guest = await registerGuest(asGuest("9000000307", "Provider Audit Guest"), "timeout")
+  await assert.rejects(requestOtp({}, "missing", guest), { code: "OTP_UNAVAILABLE" })
+  const timedOut = { available: () => true, start: async () => { throw new Error("provider transport detail") } }
+  await assert.rejects(requestOtp({}, "timeout", guest, timedOut), { code: "OTP_UNAVAILABLE" })
+  assert.equal((await Guest.findById(guest._id)).phoneVerifiedAt, undefined)
+  const retry = await registerGuest(asGuest("9000000308", "Other IP Limit Guest"), "timeout")
+  process.env.OTP_SMS_IP_LIMIT = "1"
+  try {
+    await requestOtp({}, "small-limit", retry, mockVerify())
+    await assert.rejects(requestOtp({}, "small-limit", guest, mockVerify()), { status: 429 })
+  } finally { process.env.OTP_SMS_IP_LIMIT = "" }
+})
+
+test("phone leases isolate guest verification, recovery, roles and unknown recipients", async () => {
+  const guest = await registerGuest(asGuest("9000000309", "Purpose Audit Guest"), "purpose")
+  const provider = mockVerify()
+  const samePhone = await Promise.allSettled([1, 2].map(() => requestOtp({}, "purpose", guest, provider)))
+  assert.equal(samePhone.filter(item => item.status === "fulfilled").length, 1)
+  const { challengeId } = samePhone.find(item => item.status === "fulfilled").value
+  const input = { challengeId, code: testCode }
+  for (const [account, type] of [[null, "guest"], [first, "guest"], [admin, "admin"]]) {
+    await assert.rejects(verifyOtp(input, "purpose", account, provider, type), { code: "OTP_INVALID" })
+  }
+  await assert.rejects(verifyOtp({ ...input, change: true }, "purpose", guest, provider), { code: "OTP_INVALID" })
+  await elapsedCooldown(guest.phone)
+  const crossPurpose = await requestOtp({ accountType: "guest", identifier: guest.phone }, "purpose", null, provider)
+  const unknown = await requestOtp({ accountType: "guest", identifier: "9000000310" }, "purpose", null, provider)
+  assert.equal(crossPurpose.message, unknown.message)
+  assert.equal(provider.sends, 1)
+  assert.equal(provider.checks, 0)
+  await verifyOtp(input, "purpose", guest, provider)
+  await assert.rejects(verifyOtp(input, "purpose", guest, provider), { code: "OTP_INVALID" })
+})
+
+test("admin recovery requires enrolled SMS and preserves the role while invalidating previous sessions", async () => {
+  const provider = mockVerify()
+  const unverified = await Admin.findById(admin._id).lean()
+  const input = { accountType: "admin", identifier: unverified.phone }
+  await assert.rejects(requestOtp({ ...input, channel: "email" }, "admin-recovery", null, provider), { status: 400 })
+  await assert.rejects(requestOtp({ ...input, identifier: unverified.email }, "admin-recovery", null, provider), { status: 400 })
+  const decoy = await requestOtp(input, "admin-recovery", null, provider)
+  assert.equal(provider.sends, 0)
+  await assert.rejects(verifyOtp({ challengeId: decoy.challengeId, code: testCode }, "admin-recovery", null, provider), { status: 400 })
+  await elapsedCooldown(unverified.phone)
+  const enrolled = await verifyMobile(unverified, provider, "admin")
+  assert.ok(enrolled.phoneVerifiedAt)
+  await elapsedCooldown(unverified.phone)
+  const wrongRole = await requestOtp({ ...input, accountType: "guest" }, "admin-recovery", null, provider)
+  await assert.rejects(verifyOtp({ challengeId: wrongRole.challengeId, code: testCode }, "admin-recovery", null, provider), { status: 400 })
+  await elapsedCooldown(unverified.phone)
+  const { challengeId } = await requestOtp(input, "admin-recovery", null, provider)
+  const { grant } = await verifyOtp({ challengeId, code: testCode }, "admin-recovery", null, provider)
+  const newPassword = "SMSRecoveryFixture123!"
+  const reset = { challengeId, grant, password: newPassword, confirmPassword: newPassword }
+  const old = signSession("admin", enrolled)
+  const resetResults = await Promise.allSettled([1, 2].map(() => resetPassword(reset, "admin-recovery")))
+  assert.equal(resetResults.filter(item => item.status === "fulfilled").length, 1)
+  await assert.rejects(sessionAccount({ cookies: { get: () => ({ value: old }) } }, "admin"), { status: 401 })
+  const updated = await Admin.findById(enrolled._id).select("+passwordHash").lean()
+  assert.equal(updated.email, enrolled.email)
+  assert.equal(updated.phone, enrolled.phone)
+  assert.equal(updated.role, "ADMIN")
+  assert.equal(updated.sessionVersion, enrolled.sessionVersion + 1)
+  assert.equal(bcrypt.getRounds(updated.passwordHash), 12)
+  assert.ok(await bcrypt.compare(newPassword, updated.passwordHash))
+  for (const identifier of [updated.email, updated.phone]) {
+    assert.equal(String((await login("admin", { identifier, password: newPassword }, "admin-recovery"))._id), String(enrolled._id))
+  }
+})
+
+test("guest mobile change requires the password and new number ownership", async () => {
+  const guest = await registerGuest(asGuest("9000000311", "Change Mobile Guest"), "change-mobile")
+  const provider = mockVerify()
+  const phone = "+919000000312"
+  await assert.rejects(requestOtp({ phone, password: "WrongFixture123!" }, "change-mobile", guest, provider), { status: 400 })
+  await assert.rejects(requestOtp({ phone: first.phone, password }, "change-mobile", guest, provider), { status: 409 })
+  const recovery = await requestOtp({ accountType: "guest", identifier: guest.phone }, "change-mobile", null, provider)
+  const { challengeId } = await requestOtp({ phone, password }, "change-mobile", guest, provider)
+  const data = { challengeId, code: testCode, change: true }
+  const previous = signSession("guest", guest)
+  assert.equal((await Guest.findById(guest._id)).phone, guest.phone)
+  await assert.rejects(verifyOtp({ ...data, code: "000000" }, "change-mobile", guest, provider), { status: 400 })
+  const { account } = await verifyOtp(data, "change-mobile", guest, provider)
+  assert.equal(account.phone, phone)
+  assert.ok(account.phoneVerifiedAt)
+  assert.equal(String(account._id), String(guest._id))
+  await assert.rejects(verifyOtp({ challengeId: recovery.challengeId, code: testCode }, "change-mobile", null, provider), { status: 400 })
+  await assert.rejects(sessionAccount({ cookies: { get: () => ({ value: previous }) } }, "guest"), { status: 401 })
 })
 

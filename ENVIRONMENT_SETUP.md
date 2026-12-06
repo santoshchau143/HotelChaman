@@ -8,15 +8,15 @@ Use `.env.local` for local secrets and copy the key names from `.env.example`. T
 | --- | --- |
 | MONGODB_URI | Local value is `mongodb://localhost:27017/grand_hotel_chaman`. Production requires its own Atlas database and TLS. |
 | APP_URL | Same origin used in the browser, including HTTPS and any port. Local defaults to `http://localhost:3000`. |
-| JWT_SECRET, OTP_SECRET | Server-side session signing and HMAC for OTPs and reset grants. |
+| JWT_SECRET, OTP_SECRET | Independent server-side secrets for session signing and password-reset grant HMAC. |
 | ADMIN_NAME, ADMIN_EMAIL, ADMIN_PHONE, ADMIN_PASSWORD | Explicit first-admin bootstrap only. Remove the initialization password after use. |
 | RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET | Online order API, verification and webhook. Use Razorpay test mode for a later provider test. |
-| GMAIL_SMTP_USER, GMAIL_SMTP_APP_PASSWORD | Gmail SMTP over TLS on port 465. Admin email recovery. |
-| TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID | Twilio HTTPS SMS, guest phone verification and SMS recovery. |
+| TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_VERIFY_SERVICE_SID | Private Verify SMS values. The service SID begins with VA. Keep blank until approved provider activation. |
+| OTP_SMS_PHONE_LIMIT, OTP_SMS_IP_LIMIT | Hourly application send limits. Defaults are four per mobile and 20 per IP, with maximums of ten and 100. |
 | NEXT_PUBLIC_WHATSAPP_NUMBER | Optional published business contact fallback. A verified WhatsApp number can also be saved in Hotel Settings. |
 | TEST_MONGODB_URI | Optional loopback, strictly named test namespace on port 27017. Suites create independent suffixed test databases. |
 
-Online checkout requires its three Razorpay settings, and verification delivery requires its channel's own credentials. Counter booking and public pages remain available in development with provider keys blank. Production bookings require verified phone ownership.
+Online checkout requires its three Razorpay settings. Public pages, password sign-in and existing booking history work with the provider keys blank. All new bookings require verified phone ownership. Previously verified guests can use Pay at Counter. Actual SMS delivery is **DEFERRED — PAID PROVIDER REQUIRED**. [Twilio Verify setup](TWILIO_SETUP_GUIDE.md)
 
 The public address and primary phone are transcribed from the provided hotel sign. Confirm real room numbers, capacities, amenities, rate changes, email, WhatsApp, directions, check-in and check-out times and all policies with the hotel before production. Availability cards label demo rooms when they are used locally.
 

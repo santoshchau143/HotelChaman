@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { useState, useRef } from "react"
 import { currency, ROOM_CATEGORIES } from "@/config/hotel"
 import { api, formValues, statusText } from "./client-api"
-import { ChangePassword, FormFeedback, Logout, RecoveryForm } from "./auth-forms"
+import { ChangePassword, FormFeedback, Logout, RecoveryForm, safeNext } from "./auth-forms"
 import { useAction, useResource } from "./client-hooks"
 import { StayForm } from "./stay-form"
 
@@ -157,6 +157,10 @@ export function Checkout({ selection }) {
     <Link className="button dark" href={guestLogin(path)}>Guest Login</Link><Link className="button outline" href={"/register?next=" + encodeURIComponent(path)}>Register</Link></div></div>
   if (account.loading || availability.loading || settings.loading) return <div className="skeleton" role="status" aria-label="Loading checkout" />
   if (account.error || availability.error || settings.error) return <FormFeedback error={account.error || availability.error || settings.error} />
+  if (!account.value?.phoneVerifiedAt) return <div className="panel">
+    <h2>Verify your mobile number</h2><p>Verify your mobile number to confirm a booking.</p>
+    <Link className="button dark" href={"/profile?next=" + encodeURIComponent(path)}>Verify Mobile</Link>
+  </div>
   if (!item) return <div className="panel"><h2>Room unavailable</h2><p>Check your bookings if you recently reserved this stay, or search for a different room.</p><div className="form-nav">
     <Link className="button dark" href={"/booking?" + searchParams({ ...dates, roomType })}>Search Rooms</Link><Link className="button outline" href="/profile">My Bookings</Link></div>
     <button type="button" className="button outline" disabled={action.pending} onClick={checkout}>Recover previous checkout</button>
@@ -192,7 +196,7 @@ export function BookingRecord({ booking, controls = true }) {
     {controls && <div className="actions"><Link className="text-link" href={"/booking/" + booking._id}>View Booking <ArrowRight size={16} /></Link></div>}
   </article>
 }
-export function GuestDashboard() {
+export function GuestDashboard({ next }) {
   const [page, setPage] = useState(1)
   const account = useResource("/api/auth/guest/me")
   const list = useResource(account.value ? "/api/bookings?page=" + page : null)
@@ -217,6 +221,8 @@ export function GuestDashboard() {
       ["Name", account.value.fullName], ["Mobile", account.value.phone], ["Mobile verification", account.value.phoneVerifiedAt ? "Verified" : "Not verified"]
     ]} />
       {!account.value.phoneVerifiedAt && <RecoveryForm verification onVerified={account.reload} />}
+      {account.value.phoneVerifiedAt && safeNext(next) !== "/profile" && <Link className="button dark" href={safeNext(next)}>Continue Booking</Link>}
+      <details><summary>Change mobile number</summary><RecoveryForm verification change onVerified={account.reload} /></details>
       <details><summary>Change password</summary><ChangePassword /></details>
       <Logout />
     </aside>

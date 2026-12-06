@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { hotelToday } from "../../src/lib/validation.js"
+import { testCode } from "../support/mock-verify.js"
 
 const future = days => new Date(Date.parse(hotelToday() + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10)
 const origin = "http://127.0.0.1:3101"
@@ -28,7 +29,28 @@ async function register(page, phone = "9801111122") {
   await expect(page.locator('input[name="password"]')).toHaveAttribute("type", "text")
   await page.getByRole("button", { name: "Hide password", exact: true }).click()
   await page.locator('input[name="confirmPassword"]').fill(password)
+  await page.locator('input[name="smsConsent"]').check()
   await page.getByRole("button", { name: "Register", exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === "/profile")
+  const codeField = page.getByLabel("Verification code", { exact: true })
+  await expect(codeField).toBeVisible()
+  if (phone === "9801111122") {
+    await page.reload()
+    await expect(page.getByRole("button", { name: /^Resend in / })).toBeDisabled()
+    await codeField.fill("000000")
+    await page.getByRole("button", { name: "Verify Code" }).click()
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("invalid, expired")
+  }
+  await codeField.fill(testCode)
+  await page.getByRole("button", { name: "Verify Code" }).click()
+  await page.getByRole("link", { name: "Continue Booking" }).click()
+}
+async function verifyGuestRequest(request, registration) {
+  const { data } = await registration.json()
+  expect(data.verification.challengeId).toMatch(/^[a-f0-9]{64}$/)
+  const result = await request.post("/api/auth/guest/phone/verify", { headers: { Origin: origin },
+    data: { challengeId: data.verification.challengeId, code: testCode } })
+  expect(result.status()).toBe(200)
 }
 async function adminLogin(page, identifier) {
   await page.goto("/admin/login")
@@ -150,7 +172,7 @@ test("phone-only registration, checkout, owner receipt, login/logout and safe re
   expect(csrf.status()).toBe(403)
   const other = await browser.newContext({ baseURL: origin })
   const otherResponse = await other.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Other Guest", phone: "9801111123", password, confirmPassword: password
+    fullName: "Other Guest", phone: "9801111123", password, confirmPassword: password, smsConsent: true
   } })
   expect(otherResponse.status()).toBe(201)
   expect((await other.request.get("/api/bookings/" + id)).status()).toBe(404)
@@ -171,9 +193,12 @@ test("phone-only registration, checkout, owner receipt, login/logout and safe re
   await expect(page).toHaveURL("/")
   await page.goto("/login")
   await page.getByRole("link", { name: "Forgot Password?" }).click()
-  await page.getByLabel("Registered mobile number").fill("9801111122")
-  await page.getByRole("button", { name: "Send Code" }).click()
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("temporarily unavailable")
+  await page.getByLabel("Registered mobile number").fill("9801111130")
+  await page.getByRole("button", { name: "Send SMS Code" }).click()
+  await expect(page.getByText("If the registered mobile number is eligible", { exact: false })).toBeVisible()
+  await page.getByLabel("Verification code").fill(testCode)
+  await page.getByRole("button", { name: "Verify Code" }).click()
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("invalid, expired")
   await page.goto("/login")
   await page.locator('input[name="identifier"]').fill("9801111122")
   await page.locator('input[name="password"]').fill("WrongPassword123!")
@@ -187,9 +212,10 @@ test("phone-only registration, checkout, owner receipt, login/logout and safe re
 test("service enquiry, admin email and phone login, management, counter payment and notifications", async ({ page }) => {
   const errors = observeBrowser(page)
   const guest = await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Admin Workflow Guest", phone: "9801111199", password, confirmPassword: password
+    fullName: "Admin Workflow Guest", phone: "9801111199", password, confirmPassword: password, smsConsent: true
   } })
   expect(guest.status()).toBe(201)
+  await verifyGuestRequest(page.request, guest)
   const rooms = await (await page.request.get("/api/rooms?roomType=AC")).json()
   const created = await page.request.post("/api/bookings", { headers: { Origin: origin }, data: {
     roomId: rooms.data[0]._id, checkInDate: future(10), checkOutDate: future(11), numberOfGuests: 2,
@@ -322,7 +348,7 @@ test("each protected admin API rejects an anonymous request and a guest cookie",
   }
   await assertBlocked()
   const account = await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Authorization Audit Guest", phone: "9801111154", password, confirmPassword: password
+    fullName: "Authorization Audit Guest", phone: "9801111154", password, confirmPassword: password, smsConsent: true
   } })
   expect(account.status()).toBe(201)
   await assertBlocked()
@@ -375,9 +401,10 @@ test("admin form validates, shows pending state and invalidates only its signed-
 
 test("mocked Razorpay checkout resumes after dismissal and failure and verifies the same order", async ({ page }) => {
   const guest = await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Online Workflow Guest", phone: "9801111166", password, confirmPassword: password
+    fullName: "Online Workflow Guest", phone: "9801111166", password, confirmPassword: password, smsConsent: true
   } })
   expect(guest.status()).toBe(201)
+  await verifyGuestRequest(page.request, guest)
   const id = "a".repeat(24)
   const mockBooking = {
     _id: id, bookingReference: "CH-MOCK-PAYMENT", guestName: "Online Workflow Guest", paymentMethod: "RAZORPAY",
@@ -455,7 +482,7 @@ test("mocked recovery proceeds from challenge to code to a new password", async 
   })
   await page.goto("/forgot-password")
   await page.getByLabel("Registered mobile number").fill("9801111122")
-  await page.getByRole("button", { name: "Send Code" }).click()
+  await page.getByRole("button", { name: "Send SMS Code" }).click()
   await page.getByLabel("Verification code").fill("194204")
   await page.getByRole("button", { name: "Verify Code" }).click()
   await page.locator('input[name="password"]').fill(password)
@@ -479,5 +506,19 @@ test("credentials stay out of the URL before JavaScript loads", async ({ browser
   } finally {
     await context.close()
   }
+})
+
+test("administrator settings enroll a verified SMS recovery number", async ({ page }) => {
+  await adminLogin(page, "browser-admin@example.test")
+  await page.goto("/admin/settings")
+  await page.getByRole("button", { name: "Send SMS Code" }).click()
+  await expect(page.getByLabel("Verification code")).toBeVisible()
+  await page.reload()
+  await page.getByLabel("Verification code").fill(testCode)
+  await page.getByRole("button", { name: "Verify Code" }).click()
+  await expect(page.getByText("Recovery mobile verified.")).toBeVisible()
+  await page.goto("/admin/forgot-password")
+  await expect(page.getByLabel("Registered mobile number")).toBeVisible()
+  await expect(page.getByRole("combobox")).toHaveCount(0)
 })
 

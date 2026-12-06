@@ -1,6 +1,6 @@
 # The Grand Hotel Chaman
 
-The [Phase 5 verification report](PHASE_5_TEST_REPORT.md) covers the latest local audit, tests and remaining release steps. See the [Razorpay test guide](RAZORPAY_SETUP_GUIDE.md) and [integration checklist](EXTERNAL_INTEGRATION_CHECKLIST.md) for provider setup.
+See the [Phase 6 final report](PHASE_6_FINAL_REPORT.md), [Twilio Verify guide](TWILIO_SETUP_GUIDE.md) and [integration checklist](EXTERNAL_INTEGRATION_CHECKLIST.md).
 
 Use the authenticated password change form under **Admin Settings** to rotate an existing administrator password. Keep private configuration in the ignored local environment file.
 
@@ -38,7 +38,9 @@ See the [hotel configuration checklist](HOTEL_CONFIGURATION_CHECKLIST.md) for th
 | `images` and `public/images` | Original hotel photographs and published copies |
 | `scripts` and `tests` | Initialization and isolated test suites |
 
-The application uses JavaScript, React, Tailwind, Lucide, Mongoose, JWT cookies and bcrypt. The payment and verification services use Razorpay, Nodemailer with Gmail SMTP, and Twilio's Messages REST API. PDFKit generates downloadable booking documents.
+The application uses JavaScript, React, Tailwind, Lucide, Mongoose, JWT cookies and bcrypt. Razorpay handles online payments, Twilio Verify v2 handles mobile SMS verification and PDFKit generates booking documents.
+
+**Actual SMS delivery is DEFERRED — PAID PROVIDER REQUIRED.** Guest and administrator password sign-in, public pages and existing booking history remain available. New bookings require a verified guest mobile number in every environment. Pending mobile verification, mobile changes and SMS recovery remain unavailable while Verify is unconfigured. The administrator retains both email and mobile password sign-in.
 
 ## Verification and production
 

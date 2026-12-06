@@ -9,11 +9,12 @@ import { registerGuest } from "../src/services/auth.js"
 import { requestOtp, verifyOtp } from "../src/services/otp.js"
 import { setupAdmin, setupDatabase, seedDemo, seedProvisionalRooms, seedServices } from "../src/services/setup.js"
 import { isolatedTestEnvironment } from "../tests/support/isolated-db.js"
+import { mockVerify, testCode } from "../tests/support/mock-verify.js"
 
 const site = "http://127.0.0.1:3202"
 const smokeAdmin = { ADMIN_NAME: "Smoke Admin", ADMIN_EMAIL: "smoke-admin@example.test",
   ADMIN_PHONE: "9801111222", ADMIN_PASSWORD: "SmokeAdmin123!" }
-const verifiedFixture = { fullName: "श्रद्धा Zoë Fixture", phone: "9801111224", password: "SmokeGuest123!", confirmPassword: "SmokeGuest123!" }
+const verifiedFixture = { fullName: "श्रद्धा Zoë Fixture", phone: "9801111224", password: "SmokeGuest123!", confirmPassword: "SmokeGuest123!", smsConsent: true }
 Object.assign(process.env, isolatedTestEnvironment("smoke", site))
 try {
   await connectDB()
@@ -25,10 +26,9 @@ try {
   await saveRoom({ roomNumber: "SMOKE-101", roomType: "AC", title: "Production smoke fixture",
     description: "Isolated smoke inventory", priceInPaise: 59900, capacity: 2 })
   const account = await registerGuest(verifiedFixture, "production-smoke-fixture")
-  let code
-  const delivery = { available: () => true, send: async (_channel, _destination, value) => { code = value } }
+  const delivery = mockVerify()
   const challenge = await requestOtp({}, "production-smoke-fixture", account, delivery)
-  assert.equal((await verifyOtp({ challengeId: challenge.challengeId, code }, "production-smoke-fixture", account)).verified, true)
+  assert.equal((await verifyOtp({ challengeId: challenge.challengeId, code: testCode }, "production-smoke-fixture", account, delivery)).verified, true)
 } finally {
   await mongoose.disconnect()
 }
@@ -72,15 +72,21 @@ try {
     body: JSON.stringify({ ...verifiedFixture, phone: "9801111223" })
   })
   assert.equal(guest.status, 201)
+  assert.equal((await guest.json()).data.verification.error, "OTP_UNAVAILABLE")
+  const day = offset => new Date(Date.parse(hotelToday()) + offset * 86400000).toISOString().slice(0, 10)
+  const bookingData = { roomType: "AC", numberOfGuests: 2, paymentMethod: "PAY_AT_COUNTER",
+    idempotencyKey: "production-smoke-new-booking", checkInDate: day(2), checkOutDate: day(3), maxTotalAmountInPaise: 59900 }
+  const blocked = await fetch(site + "/api/bookings", { method: "POST",
+    headers: { ...headers, Cookie: guest.headers.get("set-cookie").split(";")[0] }, body: JSON.stringify(bookingData) })
+  assert.equal(blocked.status, 403)
+  assert.equal((await blocked.json()).code, "PHONE_REQUIRED")
   const guestAuth = await fetch(site + "/api/auth/guest/login", { method: "POST", headers,
     body: JSON.stringify({ identifier: verifiedFixture.phone, password: verifiedFixture.password }) })
   assert.equal(guestAuth.status, 200)
   const guestHeaders = { ...headers, Cookie: guestAuth.headers.get("set-cookie").split(";")[0] }
-  const day = offset => new Date(Date.parse(hotelToday()) + offset * 86400000).toISOString().slice(0, 10)
   const booked = await fetch(site + "/api/bookings", {
     method: "POST", headers: guestHeaders,
-    body: JSON.stringify({ roomType: "AC", numberOfGuests: 2, paymentMethod: "PAY_AT_COUNTER",
-      idempotencyKey: "production-smoke-new-booking", checkInDate: day(2), checkOutDate: day(3), maxTotalAmountInPaise: 59900 })
+    body: JSON.stringify(bookingData)
   })
   assert.equal(booked.status, 201)
   const { data: booking } = await booked.json()
@@ -93,7 +99,7 @@ try {
   const pdf = Buffer.from(await receipt.arrayBuffer())
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-")
   assert.ok(pdf.length > 10000)
-  console.log("Production smoke PASS: public site, provisional exclusion, admin protection, secure cookies, guest registration, counter booking and protected PDF.")
+  console.log("Production smoke PASS: public site, admin protection, secure cookies, registration, unavailable SMS, blocked unverified booking, verified counter booking and protected PDF.")
 } finally {
   if (child.exitCode === null) child.kill()
   await exited

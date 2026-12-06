@@ -14,7 +14,9 @@ await setupAdmin({
 })
 await mongoose.disconnect()
 const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", "3101"], {
-  env: process.env, stdio: "inherit"
+  env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, "--import=./tests/support/mock-twilio-transport.js"].filter(Boolean).join(" "),
+    TWILIO_ACCOUNT_SID: "AC" + "a".repeat(32), TWILIO_AUTH_TOKEN: "f".repeat(32), TWILIO_VERIFY_SERVICE_SID: "VA" + "b".repeat(32) },
+  stdio: "inherit"
 })
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal))
 child.on("exit", code => { process.exitCode = code ?? 1 })

@@ -20,7 +20,7 @@ const accountFields = {
   fullName: named(), phone, passwordHash: secret, phoneVerifiedAt: Date, isActive: active,
   sessionVersion: { ...number(), default: 0 }
 }
-export const Guest = indexed("Guest", accountFields, [[{ phone: 1 }, unique]])
+export const Guest = indexed("Guest", { ...accountFields, smsConsentAt: Date }, [[{ phone: 1 }, unique]])
 export const Admin = indexed("Admin", {
   ...accountFields, email: { ...named(254), lowercase: true }, role: choice(["ADMIN"], "ADMIN"),
   emailVerifiedAt: Date, lastLoginAt: Date, bootstrapKey: { type: String, default: "first" }
@@ -91,11 +91,16 @@ export const Enquiry = indexed("Enquiry", {
   message: named(2500), status: choice(ENQUIRY_STATES, "NEW"), adminNotes: String, requestKey: named(80), requestFingerprint: named(120)
 }, [[{ enquiryReference: 1 }, unique], [{ requestKey: 1 }, unique], [{ serviceId: 1, status: 1, createdAt: -1 }, {}]])
 export const OTPChallenge = indexed("OTPChallenge", {
-  accountId: Schema.Types.ObjectId, accountType: choice(["guest", "admin"]), purpose: choice(["RECOVERY", "PHONE_VERIFY"]),
-  channel: choice(["sms", "email"]), challengeId: named(80), otpDigest: secret, expiresAt: Date,
+  accountId: Schema.Types.ObjectId, accountType: choice(["guest", "admin"]), purpose: choice(["RECOVERY", "PHONE_VERIFY", "PHONE_CHANGE"]),
+  channel: choice(["sms"]), challengeId: named(80), expiresAt: Date, codeExpiresAt: Date,
+  phone: String, boundPhone: String, activePhone: String, decoyKey: String, providerSid: String, resendAt: Date,
+  operationId: String, operationUntil: Date,
   attempts: { ...number(), default: 0 }, consumedAt: Date, resetDigest: { type: String, select: false },
   resetExpiresAt: Date, resetConsumedAt: Date, sessionVersion: Number
-}, [[{ challengeId: 1 }, unique], [{ expiresAt: 1 }, ttl]])
+}, [[{ challengeId: 1 }, unique], [{ expiresAt: 1 }, ttl],
+  [{ activePhone: 1 }, { unique: true, name: "one_verify_session_per_phone", partialFilterExpression: { activePhone: { $type: "string" } } }],
+  [{ accountId: 1, accountType: 1, purpose: 1 }, {}], [{ decoyKey: 1, codeExpiresAt: 1 }, {}]
+])
 export const Notification = indexed("Notification", {
   type: named(), title: named(), message: named(3000), relatedEntityId: Schema.Types.ObjectId, readAt: Date
 }, [[{ type: 1, relatedEntityId: 1 }, unique], [{ readAt: 1, createdAt: -1 }, {}]])

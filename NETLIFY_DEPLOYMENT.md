@@ -6,12 +6,12 @@ Use a fresh Netlify project after approval. Repository settings use `npm run bui
 
 1. Supply a fresh Atlas cluster and dedicated database account, confirm Atlas identity and networking, and run `setup:db`, `seed:services` and `setup:admin` against that explicit database using authorized credentials. Import approved room data through the console.
 2. Configure runtime secrets in Netlify, set APP_URL to the final HTTPS origin and verify redirects, Secure session cookies, images and downloadable PDFs on the deployed host.
-3. Configure Razorpay events payment.captured, payment.failed and refund.processed at `/api/payments/webhook`. Verify in test mode first. Verify Twilio HTTPS delivery and Gmail SMTP separately after authorization. If the Gmail SMTP connection fails on the deployed runtime, confirm outbound connectivity and approve any provider change separately.
+3. Configure Razorpay events payment.captured, payment.failed and refund.processed at `/api/payments/webhook`. Verify in test mode first. After separate SMS approval, confirm outbound Twilio Verify HTTPS and the dedicated Atlas OTP indexes. Keep the Verify secrets scoped to server-side functions. [Twilio setup](TWILIO_SETUP_GUIDE.md)
 4. Verify functions, dynamic routes and the database connection by checking an authenticated guest and admin workflow against the staging database. Promote only after staging tests and hotel approval.
 
 Netlify lists 300 monthly credits on its credit-based Free plan. Requests, compute, bandwidth and production deploys draw from the plan, and the synchronous Functions limit is documented as 60 seconds. This app uses request-triggered booking cleanup and visibility-aware polling, with no required background worker. [Netlify pricing and credits](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/credit-based-pricing-plans/) · [Functions configuration](https://docs.netlify.com/build/functions/configuration/)
 
 Razorpay advertises standard domestic gateway pricing of 2% plus GST per successful transaction, with account and method terms that may vary. Twilio bills SMS on a usage basis and lists India-specific pricing and fees. [Razorpay pricing](https://razorpay.com/pricing/) · [Twilio India SMS pricing](https://www.twilio.com/en-us/sms/pricing/in)
 
-**Runtime verification status** · Atlas, Netlify, Gmail SMTP, Twilio and live Razorpay are NOT RUN.
+**Runtime verification status** · Atlas, Netlify and live Razorpay are NOT RUN. Live SMS is DEFERRED — PAID PROVIDER REQUIRED.
 

@@ -4,7 +4,7 @@ const config = {
   devIndicators: false,
   agentRules: false,
   experimental: { agentUpgrade: false },
-  serverExternalPackages: ["pdfkit"],
+  serverExternalPackages: ["pdfkit", "twilio"],
   outputFileTracingIncludes: {
     "/api/bookings/*/receipt": ["./public/images/logo/crest.jpeg", "./src/assets/receipt/*.ttf"],
     "/api/admin/rooms": ["./public/images/**/*"],

@@ -141,7 +141,7 @@ export async function allocateDraft(booking, afterAllocation) {
 
 export async function createBooking(account, input, afterAllocation, category) {
   fields(input, ["roomId", "checkInDate", "checkOutDate", "numberOfGuests", "paymentMethod", "idempotencyKey"])
-  check(process.env.NODE_ENV !== "production" || account.phoneVerifiedAt, "Verify your mobile number before booking.", 403, "PHONE_REQUIRED")
+  check(account.phoneVerifiedAt, "Verify your mobile number before booking.", 403, "PHONE_REQUIRED")
   const roomId = objectId(input.roomId)
   const paymentMethod = option(input.paymentMethod, PAYMENT_METHODS, "payment method")
   const idempotencyKey = string(input.idempotencyKey, "idempotency key", 16, 80)
@@ -184,7 +184,7 @@ export async function createBooking(account, input, afterAllocation, category) {
 
 export async function createCategoryBooking(account, input) {
   fields(input, ["roomType", "checkInDate", "checkOutDate", "numberOfGuests", "paymentMethod", "idempotencyKey", "maxTotalAmountInPaise"])
-  check(process.env.NODE_ENV !== "production" || account.phoneVerifiedAt, "Verify your mobile number before booking.", 403, "PHONE_REQUIRED")
+  check(account.phoneVerifiedAt, "Verify your mobile number before booking.", 403, "PHONE_REQUIRED")
   const roomType = option(input.roomType, ROOM_TYPES, "room category")
   const paymentMethod = option(input.paymentMethod, PAYMENT_METHODS, "payment method")
   const idempotencyKey = string(input.idempotencyKey, "idempotency key", 16, 80)
