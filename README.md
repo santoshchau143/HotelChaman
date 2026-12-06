@@ -59,3 +59,8 @@ The test suites create uniquely named local test databases on port 27017 and inj
 
 Read [the API reference](API_DOCUMENTATION.md), [business rules](BUSINESS_RULES.md), [test report](TEST_REPORT.md) and [deployment guide](NETLIFY_DEPLOYMENT.md) before preparing a production release.
 
+
+
+## MongoDB Atlas and deployment preparation
+
+Local development continues to use the existing MongoDB instance. The Atlas setup guide covers an independent cloud URI and read-only verification before initialization. The Netlify checklist covers Phase 8 after approval. [Atlas setup](MONGODB_ATLAS_SETUP_GUIDE.md) · [Netlify checklist](NETLIFY_DEPLOYMENT_CHECKLIST.md)

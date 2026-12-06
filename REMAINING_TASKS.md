@@ -15,3 +15,8 @@
 | Hotel business confirmation | PARTIAL | Confirm actual inventory, public email and WhatsApp, check-in and check-out times, booking and cancellation terms, tax and missing photos. |
 | Expanded local coverage | PARTIAL | Hindi and accented PDF names passed locally. Broader admin pagination, notification timers, physical printing and non-Chromium devices remain open. |
 | Provider and release preparation | PARTIAL | Setup steps are in the [external checklist](EXTERNAL_INTEGRATION_CHECKLIST.md). Live tests and any release require approval. |
+
+
+## Phase 7 checkpoints
+
+See the [Phase 7 final report](PHASE_7_FINAL_REPORT.md) for measured results and approvals. Cloud administrator bootstrap, real room inventory, hosted payment webhooks, deployment and live SMS remain subject to their respective approval or provider requirements.

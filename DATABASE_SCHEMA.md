@@ -29,3 +29,8 @@ Category assignment uses a stored candidate snapshot and deterministic per-room 
 
 The revokedsessions collection stores a one-way token digest as its document ID. A TTL index expires entries at the token's expiration. Session authentication checks revocation while the token remains valid.
 
+
+
+## Atlas schema verification
+
+The fresh initialization workflow uses existing collection creation and index creation without dropping indexes. The Atlas verifier compares uniqueness, partial filters, TTL and index names declared by models. It also checks the strict MongoDB guest-phone validator. [Cloud initialization report](CLOUD_DATABASE_INITIALIZATION_REPORT.md)

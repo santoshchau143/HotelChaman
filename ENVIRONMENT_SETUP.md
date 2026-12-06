@@ -20,3 +20,8 @@ Online checkout requires its three Razorpay settings. Public pages, password sig
 
 The public address and primary phone are transcribed from the provided hotel sign. Confirm real room numbers, capacities, amenities, rate changes, email, WhatsApp, directions, check-in and check-out times and all policies with the hotel before production. Availability cards label demo rooms when they are used locally.
 
+
+
+## Atlas preparation
+
+Use the ignored `.env.atlas.local` file for `ATLAS_MONGODB_URI`, `ATLAS_EXPECTED_HOST` and `ATLAS_EXPECTED_USERNAME` during approved cloud setup. Local development continues using `.env.local`. The Atlas check is explicitly selected and leaves the local environment unchanged. [Atlas setup guide](MONGODB_ATLAS_SETUP_GUIDE.md)

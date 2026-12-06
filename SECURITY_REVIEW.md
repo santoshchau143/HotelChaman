@@ -29,3 +29,8 @@ The test report records dependency advisories and the status of verification. A 
 
 Logout revokes the presented session server-side, and new tokens have unique IDs. Password reset and deactivation continue to invalidate sessions through the account version. The isolated browser regression checks that an independent session stays valid after logout.
 
+
+
+## Atlas readiness
+
+The Atlas preflight validates the exact target, enforces certificate verification and emits sanitized stage names. Private Atlas and bootstrap environment files remain ignored. Netlify egress approval is separate. [Cloud database security](CLOUD_DATABASE_SECURITY_REPORT.md)

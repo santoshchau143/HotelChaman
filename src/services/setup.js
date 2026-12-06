@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import bcrypt from "bcryptjs"
 import { connectDB, databaseSupportsTransactions } from "../lib/db.js"
 import { allModels, Admin, Guest, Room, Service, HotelSettings } from "../models/index.js"
@@ -17,12 +18,16 @@ export async function setupDatabase() {
   } catch (error) {
     if (error.code !== 48) throw error
     const [definition] = await db.listCollections({ name: Guest.collection.name }).toArray()
-    const existing = definition?.options?.validator
-    if (existing && Object.keys(existing).length && JSON.stringify(existing) !== JSON.stringify(guestValidator)) {
+    const options = definition?.options
+    const existing = options?.validator
+    const matches = isDeepStrictEqual(existing, guestValidator)
+    if (existing && Object.keys(existing).length && !matches) {
       throw new Error("An unexpected guest collection validator requires review.")
     }
     if (await Guest.collection.findOne({ $nor: [guestValidator] })) throw new Error("Existing guest phone data requires review.")
-    await db.command({ collMod: Guest.collection.name, validator: guestValidator, validationLevel: "strict", validationAction: "error" })
+    if (!matches || (options.validationLevel ?? "strict") !== "strict" || (options.validationAction ?? "error") !== "error") {
+      await db.command({ collMod: Guest.collection.name, validator: guestValidator, validationLevel: "strict", validationAction: "error" })
+    }
   }
   for (const schema of allModels) {
     if (schema !== Guest) {
