@@ -5,16 +5,13 @@ import mongoose from "mongoose"
 import { connectDB } from "../src/lib/db.js"
 import { hotelToday } from "../src/lib/validation.js"
 import { saveRoom } from "../src/services/admin.js"
-import { registerGuest } from "../src/services/auth.js"
-import { requestOtp, verifyOtp } from "../src/services/otp.js"
 import { setupAdmin, setupDatabase, seedDemo, seedProvisionalRooms, seedServices } from "../src/services/setup.js"
 import { isolatedTestEnvironment } from "../tests/support/isolated-db.js"
-import { mockVerify, testCode } from "../tests/support/mock-verify.js"
 
 const site = "http://127.0.0.1:3202"
 const smokeAdmin = { ADMIN_NAME: "Smoke Admin", ADMIN_EMAIL: "smoke-admin@example.test",
   ADMIN_PHONE: "9801111222", ADMIN_PASSWORD: "SmokeAdmin123!" }
-const verifiedFixture = { fullName: "श्रद्धा Zoë Fixture", phone: "9801111224", password: "SmokeGuest123!", confirmPassword: "SmokeGuest123!", smsConsent: true }
+const guestFixture = { fullName: "श्रद्धा Zoë Fixture", phone: "9801111224", password: "SmokeGuest123!", confirmPassword: "SmokeGuest123!" }
 Object.assign(process.env, isolatedTestEnvironment("smoke", site))
 try {
   await connectDB()
@@ -25,10 +22,6 @@ try {
   await seedProvisionalRooms()
   await saveRoom({ roomNumber: "SMOKE-101", roomType: "AC", title: "Production smoke fixture",
     description: "Isolated smoke inventory", priceInPaise: 59900, capacity: 2 })
-  const account = await registerGuest(verifiedFixture, "production-smoke-fixture")
-  const delivery = mockVerify()
-  const challenge = await requestOtp({}, "production-smoke-fixture", account, delivery)
-  assert.equal((await verifyOtp({ challengeId: challenge.challengeId, code: testCode }, "production-smoke-fixture", account, delivery)).verified, true)
 } finally {
   await mongoose.disconnect()
 }
@@ -69,20 +62,29 @@ try {
   const headers = { Origin: site, "Content-Type": "application/json" }
   const guest = await fetch(site + "/api/auth/guest/register", {
     method: "POST", headers,
-    body: JSON.stringify({ ...verifiedFixture, phone: "9801111223" })
+    body: JSON.stringify(guestFixture)
   })
   assert.equal(guest.status, 201)
-  assert.equal((await guest.json()).data.verification.error, "OTP_UNAVAILABLE")
+  const registered = (await guest.json()).data
+  assert.equal(registered.verification, undefined)
+  assert.equal(registered.phoneVerifiedAt, undefined)
+  const recoveryChallenge = "a".repeat(64)
+  for (const [step, data] of [
+    ["request", { accountType: "guest", identifier: guestFixture.phone }],
+    ["verify", { challengeId: recoveryChallenge, code: "000000" }],
+    ["reset", { challengeId: recoveryChallenge, grant: "b".repeat(64), password: guestFixture.password, confirmPassword: guestFixture.password }]
+  ]) {
+    const recovery = await fetch(site + "/api/auth/recovery/" + step, { method: "POST", headers, body: JSON.stringify(data) })
+    assert.equal(recovery.status, 503)
+    assert.equal((await recovery.json()).code, "OTP_UNAVAILABLE")
+  }
   const day = offset => new Date(Date.parse(hotelToday()) + offset * 86400000).toISOString().slice(0, 10)
   const bookingData = { roomType: "AC", numberOfGuests: 2, paymentMethod: "PAY_AT_COUNTER",
     idempotencyKey: "production-smoke-new-booking", checkInDate: day(2), checkOutDate: day(3), maxTotalAmountInPaise: 59900 }
-  const blocked = await fetch(site + "/api/bookings", { method: "POST",
-    headers: { ...headers, Cookie: guest.headers.get("set-cookie").split(";")[0] }, body: JSON.stringify(bookingData) })
-  assert.equal(blocked.status, 403)
-  assert.equal((await blocked.json()).code, "PHONE_REQUIRED")
   const guestAuth = await fetch(site + "/api/auth/guest/login", { method: "POST", headers,
-    body: JSON.stringify({ identifier: verifiedFixture.phone, password: verifiedFixture.password }) })
+    body: JSON.stringify({ identifier: guestFixture.phone, password: guestFixture.password }) })
   assert.equal(guestAuth.status, 200)
+  assert.equal((await guestAuth.json()).data.phoneVerifiedAt, undefined)
   const guestHeaders = { ...headers, Cookie: guestAuth.headers.get("set-cookie").split(";")[0] }
   const booked = await fetch(site + "/api/bookings", {
     method: "POST", headers: guestHeaders,
@@ -91,6 +93,10 @@ try {
   assert.equal(booked.status, 201)
   const { data: booking } = await booked.json()
   assert.equal(booking.paymentStatus, "UNPAID")
+  const collected = await fetch(site + "/api/admin/bookings/" + booking._id, { method: "PATCH",
+    headers: { ...headers, Cookie: cookie.split(";")[0] }, body: JSON.stringify({ action: "RECORD_COUNTER" }) })
+  assert.equal(collected.status, 200)
+  assert.equal((await collected.json()).data.paymentStatus, "PAID")
   const document = site + "/api/bookings/" + booking._id + "/receipt?format=pdf"
   assert.equal((await fetch(document)).status, 401)
   const receipt = await fetch(document, { headers: guestHeaders })
@@ -99,7 +105,7 @@ try {
   const pdf = Buffer.from(await receipt.arrayBuffer())
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-")
   assert.ok(pdf.length > 10000)
-  console.log("Production smoke PASS: public site, admin protection, secure cookies, registration, unavailable SMS, blocked unverified booking, verified counter booking and protected PDF.")
+  console.log("Production smoke PASS: public site, admin protection, secure cookies, registration and login without OTP, unavailable SMS recovery, unverified counter booking, payment collection and protected PDF.")
 } finally {
   if (child.exitCode === null) child.kill()
   await exited

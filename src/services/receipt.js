@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit"
 import { join } from "node:path"
 import { HOTEL_NAME, currency } from "../config/hotel.js"
+import { hotelToday } from "../lib/validation.js"
 
 export const dateLabel = value => {
   if (!value) return ""
@@ -27,7 +28,7 @@ export function receiptDetails(booking, hotelName = HOTEL_NAME) {
     ["Payment method", booking.paymentMethod === "RAZORPAY" ? "Razorpay" : "Pay at Counter"],
     ["Payment status", booking.paymentStatus.replaceAll("_", " ")],
     ["Booking status", booking.bookingStatus.replaceAll("_", " ")],
-    ["Issued", dateLabel(new Date())]
+    ["Issued", dateLabel(hotelToday())]
   ]
   return { hotelName, title, rows }
 }

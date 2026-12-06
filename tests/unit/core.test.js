@@ -6,10 +6,34 @@ import { assertTestUri } from "../../src/lib/db.js"
 import { emailAddress, phoneNumber, passwordInput, hotelToday, stay, price, overlaps, imagePath } from "../../src/lib/validation.js"
 import { signSession, verifySession } from "../../src/services/auth.js"
 import { transitions } from "../../src/services/booking.js"
-import { validSignature } from "../../src/services/razorpay.js"
+import { razorpayReady, validSignature } from "../../src/services/razorpay.js"
 import { receiptDetails, receiptPDF } from "../../src/services/receipt.js"
 
-test("mixed-script receipts embed both Unicode fonts and preserve each payment title", async () => {
+test("production checkout accepts complete Razorpay Test Mode configuration only", () => {
+  const previous = { ...process.env }
+  const keys = ["NODE_ENV", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"]
+  try {
+    process.env.NODE_ENV = "production"
+    process.env.RAZORPAY_KEY_SECRET = "fixture"
+    process.env.RAZORPAY_WEBHOOK_SECRET = "fixture"
+    process.env.RAZORPAY_KEY_ID = "rzp_" + "live_fixture"
+    assert.equal(razorpayReady(), false)
+    process.env.RAZORPAY_KEY_ID = "fixture"
+    assert.equal(razorpayReady(), false)
+    process.env.RAZORPAY_KEY_ID = "rzp_test_fixture"
+    assert.equal(razorpayReady(), true)
+    delete process.env.RAZORPAY_WEBHOOK_SECRET
+    assert.equal(razorpayReady(), false)
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key]
+      else process.env[key] = previous[key]
+    }
+  }
+})
+
+test("mixed-script receipts embed both fonts and use the hotel's calendar for the issue date", async ({ mock }) => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-06T20:00:00Z") })
   const booking = {
     bookingReference: "CH-UNICODE-FIXTURE", guestName: "श्रद्धा श्रीवास्तव — Zoë Niño Łódź",
     roomPriceSnapshot: { roomType: "AC", roomNumber: "101", priceInPaise: 59900 },
@@ -20,6 +44,8 @@ test("mixed-script receipts embed both Unicode fonts and preserve each payment t
   for (const [paymentStatus, title] of [["UNPAID", "Booking Confirmation — Payment Due"], ["PAID", "Payment Receipt — Paid"]]) {
     const details = receiptDetails({ ...booking, paymentStatus })
     assert.equal(details.title, title)
+    assert.equal(Object.fromEntries(details.rows).Issued, "7 Dec 2026")
+    assert.equal(Object.fromEntries(details.rows)["Check-in"], "14 Feb 2027")
     const pdf = (await receiptPDF(details)).toString("latin1")
     assert.match(pdf, /^%PDF-/)
     assert.match(pdf, /\/BaseFont \/[A-Z]+\+TiroDevaHindi-Regular/)

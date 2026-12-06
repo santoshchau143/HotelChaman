@@ -11,8 +11,7 @@ export function validSignature(raw, signature, secret) {
 const keyId = () => process.env.RAZORPAY_KEY_ID
 const keySecret = () => process.env.RAZORPAY_KEY_SECRET
 export function razorpayReady() {
-  return Boolean(keyId() && keySecret() && process.env.RAZORPAY_WEBHOOK_SECRET &&
-    (process.env.NODE_ENV === "production" || keyId().startsWith("rzp_test_")))
+  return Boolean(keyId()?.startsWith("rzp_test_") && keySecret() && process.env.RAZORPAY_WEBHOOK_SECRET)
 }
 async function request(path, payload) {
   check(razorpayReady(), "Online payments are temporarily unavailable. Choose Pay at Counter.", 503)

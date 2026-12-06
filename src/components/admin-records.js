@@ -23,11 +23,15 @@ export function RoomEditor({ room, close, saved }) {
   const action = useAction()
   function submit(event) {
     event.preventDefault()
-    const data = formValues(event)
+    const { priceInRupees, ...data } = formValues(event)
     const lines = input => input.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
     action.run(async () => {
+      const amount = /^(\d{0,7})(?:\.(\d{1,2}))?$/.exec(priceInRupees)
+      if (!priceInRupees || !amount) throw new Error("Enter a nightly price in rupees with up to two decimal places.")
+      const [, rupees, fraction = ""] = amount
+      const priceInPaise = Number(rupees) * 100 + Number(fraction.padEnd(2, "0"))
       await api(adminApi + "rooms" + (room ? "/" + room._id : ""), {
-        method: room ? "PATCH" : "POST", data: { ...data, amenities: lines(data.amenities), images: lines(data.images), isActive: data.isActive === "on" }
+        method: room ? "PATCH" : "POST", data: { ...data, priceInPaise, amenities: lines(data.amenities), images: lines(data.images), isActive: data.isActive === "on" }
       })
       saved()
       close()
@@ -38,7 +42,7 @@ export function RoomEditor({ room, close, saved }) {
       <Choice label="Room category" name="roomType" items={options(["AC", "NON_AC"])} value={room?.roomType || "AC"} /></div>
     <label>Room title<input name="title" defaultValue={room?.title} required maxLength={100} /></label>
     <label>Description<textarea rows="3" name="description" defaultValue={room?.description} required maxLength={3000} /></label>
-    <div className="form-row"><label>Nightly price (paise)<input type="number" name="priceInPaise" defaultValue={room?.priceInPaise} required min="1" max="100000000" /></label>
+    <div className="form-row"><label>Nightly price (₹)<input type="number" name="priceInRupees" defaultValue={room ? (room.priceInPaise / 100).toFixed(2) : undefined} required min="0.01" max="1000000" step="0.01" /></label>
       <label>Guest capacity<input type="number" name="capacity" defaultValue={room?.capacity} required min="1" max="100" /></label></div>
     <label>Amenities, one per line<textarea rows="3" name="amenities" defaultValue={room?.amenities?.join("\n")} /></label>
     <label>Local image paths, one per line<textarea rows="2" name="images" placeholder="/images/rooms/ac.jpeg" defaultValue={room?.images?.join("\n")} /></label>

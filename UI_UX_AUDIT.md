@@ -1,11 +1,13 @@
-# UI and UX audit
+# Phase 11 UI and UX audit
 
-| Finding | Action and evidence | Result |
+| Area | Result | Evidence |
 | --- | --- | --- |
-| Escape on mobile closed the menu but left focus outside the toggle | Restore toggle focus after Escape. Chromium asserted the focus target at 375 px. | PASS |
-| Checkout could lose the request identity after the application response was interrupted | Save the in-progress request per signed-in account and checkout in session storage. Chromium recovered the same request from a refreshed sold-out view. | PASS |
-| Admin bookings had no room-category filter | Added a category filter and booking snapshots with a fallback for older bookings. | PASS |
-| PDF room category and room number shared a line and long values could crowd other rows | Split the fields and measure row heights. Inspected both actual browser downloads. | PASS |
-| Genuine media coverage varies by room and service | Existing hotel images remain in use. Existing neutral fallbacks cover missing photos. | PARTIAL |
+| Public pages and layout | PASS | Chromium covered the homepage, room categories, all six service details, gallery, contact, about, policies, privacy and authentication pages. The homepage was checked at 320, 375, 390, 425, 768, 1024, 1280, 1440 and 1920 CSS pixels. Public routes and tested authenticated workflows were also checked at 375, 768 and 1440. |
+| Keyboard and mobile navigation | PASS | Skip link, Escape focus restoration, menu links and the corrected logo click passed. |
+| Guest booking and checkout | PASS | Isolated browser runs checked availability, selected dates, rupee totals, guest registration, counter confirmation and recovery after a lost booking response. |
+| Administrator and service enquiries | PASS | Browser checks exercised forms and feedback, local room editing, enquiry management, notifications and counter collection. |
+| PDF layout | PASS | Visually inspected rendered A4 confirmation, paid receipt and long mixed-script fixture. Rupee values, Hindi and accented names displayed within the page margins. Issue dates now follow Basti’s calendar. |
+| Live public layout and assets | PASS | At 390, 768 and 1440 CSS pixels, five key pages fit the viewport. Six sampled desktop pages loaded without page or console errors, failed requests or failed image decodes. |
+| Accessibility and compatibility | PARTIAL | Automated landmarks, image metadata, keyboard checks and overflow tests. Full accessibility conformance, physical-device and non-Chromium testing were not run. |
 
-The browser reviewed the existing palette, typography, headings, spacing, forms, loading and empty states along the tested paths. The before-and-after menu screenshots and required screen captures are listed in [browser acceptance](MANUAL_ACCEPTANCE_TEST_REPORT.md). Obtain approved photographs for the missing room and service images. A formal WCAG audit and non-Chromium device checks remain open.
+Sanitized browser screenshots and synthetic PDFs are in the ignored `artifacts/phase-11/` directory.

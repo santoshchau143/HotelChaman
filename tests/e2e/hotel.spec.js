@@ -6,7 +6,7 @@ import { testCode } from "../support/mock-verify.js"
 const future = days => new Date(Date.parse(hotelToday() + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10)
 const origin = "http://127.0.0.1:3101"
 const password = "BrowserGuest123!"
-const artifacts = "artifacts/phase-4"
+const artifacts = process.env.CHAMAN_TEST_ARTIFACTS || "artifacts/phase-4"
 async function capture(page, name, width = 1440) {
   await page.setViewportSize({ width, height: 940 })
   await page.screenshot({ path: artifacts + "/screenshots/" + name + ".png", caret: "initial", animations: "disabled" })
@@ -29,28 +29,11 @@ async function register(page, phone = "9801111122") {
   await expect(page.locator('input[name="password"]')).toHaveAttribute("type", "text")
   await page.getByRole("button", { name: "Hide password", exact: true }).click()
   await page.locator('input[name="confirmPassword"]').fill(password)
-  await page.locator('input[name="smsConsent"]').check()
+  await page.getByRole("checkbox", { name: "I accept the hotel policies." }).check()
   await page.getByRole("button", { name: "Register", exact: true }).click()
-  await expect(page).toHaveURL(url => url.pathname === "/profile")
-  const codeField = page.getByLabel("Verification code", { exact: true })
-  await expect(codeField).toBeVisible()
-  if (phone === "9801111122") {
-    await page.reload()
-    await expect(page.getByRole("button", { name: /^Resend in / })).toBeDisabled()
-    await codeField.fill("000000")
-    await page.getByRole("button", { name: "Verify Code" }).click()
-    await expect(page.getByRole("main").getByRole("alert")).toContainText("invalid, expired")
-  }
-  await codeField.fill(testCode)
-  await page.getByRole("button", { name: "Verify Code" }).click()
-  await page.getByRole("link", { name: "Continue Booking" }).click()
-}
-async function verifyGuestRequest(request, registration) {
-  const { data } = await registration.json()
-  expect(data.verification.challengeId).toMatch(/^[a-f0-9]{64}$/)
-  const result = await request.post("/api/auth/guest/phone/verify", { headers: { Origin: origin },
-    data: { challengeId: data.verification.challengeId, code: testCode } })
-  expect(result.status()).toBe(200)
+  await expect(page.getByRole("heading", { name: "Stay summary" })).toBeVisible()
+  const { data: account } = await (await page.request.get("/api/auth/guest/me")).json()
+  expect(account.phoneVerifiedAt).toBeUndefined()
 }
 async function adminLogin(page, identifier) {
   await page.goto("/admin/login")
@@ -92,7 +75,7 @@ function observeBrowser(page) {
   return errors
 }
 
-test("public content, navigation, image loading and seven responsive widths", async ({ page }) => {
+test("public content, navigation, image loading and nine responsive widths", async ({ page }) => {
   const failures = observeBrowser(page)
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1, name: "The Grand Hotel Chaman" })).toBeVisible()
@@ -102,7 +85,7 @@ test("public content, navigation, image loading and seven responsive widths", as
   for (const service of ["Restaurant", "Birthday Party", "Engagement", "Conference Hall", "Reception", "Marriage Party"]) {
     await expect(page.getByRole("heading", { name: service, exact: true })).toBeVisible()
   }
-  for (const width of [320, 375, 425, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 375, 390, 425, 768, 1024, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 920 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
@@ -121,6 +104,10 @@ test("public content, navigation, image loading and seven responsive widths", as
   await expect(page.getByRole("heading", { name: "The hotel in pictures" })).toBeVisible()
   await page.locator("main img").evaluateAll(images => images.forEach(image => { image.loading = "eager" }))
   await expect.poll(() => page.locator("main img").evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0 && image.alt))).toBe(true)
+  await page.getByRole("button", { name: "Open menu" }).click()
+  await page.locator("header .brand").click()
+  await expect(page).toHaveURL(origin + "/")
+  await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false")
   await page.goto("/contact")
   await expect(page.getByRole("heading", { name: "Contact the hotel" })).toBeVisible()
   await expect(page.locator("main").getByRole("link", { name: "+917800622260" })).toHaveAttribute("href", "tel:+917800622260")
@@ -145,7 +132,7 @@ test("public content, navigation, image loading and seven responsive widths", as
   expect(failures).toEqual([])
 })
 
-test("phone-only registration, checkout, owner receipt, login/logout and safe recovery", async ({ page, browser }) => {
+test("unverified guest registration, counter checkout, owner receipt, login/logout and safe recovery", async ({ page, browser }) => {
   await availability(page, 4)
   await expect(page.getByRole("heading", { name: "Sign in to book" })).toBeVisible()
   await register(page)
@@ -172,7 +159,7 @@ test("phone-only registration, checkout, owner receipt, login/logout and safe re
   expect(csrf.status()).toBe(403)
   const other = await browser.newContext({ baseURL: origin })
   const otherResponse = await other.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Other Guest", phone: "9801111123", password, confirmPassword: password, smsConsent: true
+    fullName: "Other Guest", phone: "9801111123", password, confirmPassword: password
   } })
   expect(otherResponse.status()).toBe(201)
   expect((await other.request.get("/api/bookings/" + id)).status()).toBe(404)
@@ -212,10 +199,9 @@ test("phone-only registration, checkout, owner receipt, login/logout and safe re
 test("service enquiry, admin email and phone login, management, counter payment and notifications", async ({ page }) => {
   const errors = observeBrowser(page)
   const guest = await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Admin Workflow Guest", phone: "9801111199", password, confirmPassword: password, smsConsent: true
+    fullName: "Admin Workflow Guest", phone: "9801111199", password, confirmPassword: password
   } })
   expect(guest.status()).toBe(201)
-  await verifyGuestRequest(page.request, guest)
   const rooms = await (await page.request.get("/api/rooms?roomType=AC")).json()
   const created = await page.request.post("/api/bookings", { headers: { Origin: origin }, data: {
     roomId: rooms.data[0]._id, checkInDate: future(10), checkOutDate: future(11), numberOfGuests: 2,
@@ -241,20 +227,28 @@ test("service enquiry, admin email and phone login, management, counter payment 
   await page.getByLabel("Room number").fill("TEST-BROWSER-102")
   await page.getByLabel("Room title").fill("Browser Test Inventory")
   await page.getByLabel("Description").fill("Isolated browser test inventory only")
-  await page.getByLabel("Nightly price (paise)").fill("69900")
+  await page.getByLabel("Nightly price (₹)").fill("699.35")
   await page.getByLabel("Guest capacity").fill("2")
+  const roomCreated = page.waitForResponse(response => response.request().method() === "POST" &&
+    new URL(response.url()).pathname === "/api/admin/rooms")
   await page.getByRole("button", { name: "Save Room" }).click()
+  const createdRoomResponse = await roomCreated
+  expect(createdRoomResponse.status()).toBe(201)
+  expect((await createdRoomResponse.json()).data.priceInPaise).toBe(69935)
   await expect(page.getByRole("heading", { name: "TEST-BROWSER-102 · Browser Test Inventory" })).toBeVisible()
   await checkLayouts(page, "Admin rooms")
   await capture(page, "admin-rooms")
   const card = page.locator("article").filter({ hasText: "TEST-BROWSER-102" })
   await card.getByRole("button", { name: "Edit Room" }).click()
-  await card.getByLabel("Nightly price (paise)").fill("70900")
+  await expect(card.getByLabel("Nightly price (₹)")).toHaveValue("699.35")
+  await card.getByLabel("Nightly price (₹)").fill("709.07")
   await card.getByLabel("Operational status").selectOption("MAINTENANCE")
   const roomUpdate = page.waitForResponse(response => response.request().method() === "PATCH" &&
     new URL(response.url()).pathname.startsWith("/api/admin/rooms/"), { timeout: 40000 })
   await card.getByRole("button", { name: "Save Room" }).click()
-  expect((await roomUpdate).status()).toBe(200)
+  const updatedRoomResponse = await roomUpdate
+  expect(updatedRoomResponse.status()).toBe(200)
+  expect((await updatedRoomResponse.json()).data.priceInPaise).toBe(70907)
   await expect(card.locator(".pill").filter({ hasText: /^Maintenance$/ })).toBeVisible()
   await nav(page, "Guests").click()
   await expect(page.getByRole("heading", { name: "Admin Workflow Guest", exact: true })).toBeVisible()
@@ -351,7 +345,7 @@ test("each protected admin API rejects an anonymous request and a guest cookie",
   }
   await assertBlocked()
   const account = await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Authorization Audit Guest", phone: "9801111154", password, confirmPassword: password, smsConsent: true
+    fullName: "Authorization Audit Guest", phone: "9801111154", password, confirmPassword: password
   } })
   expect(account.status()).toBe(201)
   await assertBlocked()
@@ -404,10 +398,9 @@ test("admin form validates, shows pending state and invalidates only its signed-
 
 test("mocked Razorpay checkout resumes after dismissal and failure and verifies the same order", async ({ page }) => {
   const guest = await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: {
-    fullName: "Online Workflow Guest", phone: "9801111166", password, confirmPassword: password, smsConsent: true
+    fullName: "Online Workflow Guest", phone: "9801111166", password, confirmPassword: password
   } })
   expect(guest.status()).toBe(201)
-  await verifyGuestRequest(page.request, guest)
   const id = "a".repeat(24)
   const mockBooking = {
     _id: id, bookingReference: "CH-MOCK-PAYMENT", guestName: "Online Workflow Guest", paymentMethod: "RAZORPAY",
@@ -511,17 +504,15 @@ test("credentials stay out of the URL before JavaScript loads", async ({ browser
   }
 })
 
-test("administrator settings enroll a verified SMS recovery number", async ({ page }) => {
+test("administrator settings use password changes and expose OTP only in forgotten-password recovery", async ({ page }) => {
   await adminLogin(page, "browser-admin@example.test")
   await page.goto("/admin/settings")
-  await page.getByRole("button", { name: "Send SMS Code" }).click()
-  await expect(page.getByLabel("Verification code")).toBeVisible()
-  await page.reload()
-  await page.getByLabel("Verification code").fill(testCode)
-  await page.getByRole("button", { name: "Verify Code" }).click()
-  await expect(page.getByText("Recovery mobile verified.")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Change admin password" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Send SMS Code" })).toHaveCount(0)
+  expect((await page.request.post("/api/auth/admin/phone/request", { headers: { Origin: origin }, data: {} })).status()).toBe(404)
+  expect((await page.request.post("/api/auth/guest/phone/verify", { headers: { Origin: origin }, data: {} })).status()).toBe(404)
   await page.goto("/admin/forgot-password")
   await expect(page.getByLabel("Registered mobile number")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Send SMS Code" })).toBeVisible()
   await expect(page.getByRole("combobox")).toHaveCount(0)
 })
-

@@ -40,14 +40,13 @@ export async function limit(scope, identifier, max, windowSeconds) {
 }
 export async function registerGuest(input, client) {
   fields(input, ["fullName", "phone", "password", "confirmPassword", "smsConsent"])
-  check(input.smsConsent === true, "Accept the hotel policies and SMS verification to register.")
   jwtSecret()
   await limit("guest-registration", client, 30, 3600)
   const fullName = string(input.fullName, "full name", 2)
   const phone = phoneNumber(input.phone)
   await limit("guest-registration-phone", phone, 5, 3600)
   const passwordHash = await bcrypt.hash(passwordPair(input.password, input.confirmPassword), 12)
-  return Guest.create({ fullName, phone, passwordHash, smsConsentAt: new Date() })
+  return Guest.create({ fullName, phone, passwordHash, ...(input.smsConsent === true ? { smsConsentAt: new Date() } : {}) })
 }
 export async function login(type, input, client) {
   fields(input, ["identifier", "password"])

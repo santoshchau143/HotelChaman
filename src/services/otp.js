@@ -44,49 +44,18 @@ const masked = phone => "+91 ••••••" + phone.slice(-4)
 function view(record, phone = record.phone) {
   return {
     challengeId: record.challengeId, maskedPhone: masked(phone), expiresAt: record.codeExpiresAt, resendAt: record.resendAt,
-    message: record.purpose === "RECOVERY" ? "If the registered mobile number is eligible, an SMS code will arrive shortly."
-      : "Enter the verification code sent by SMS."
+    message: "If the registered mobile number is eligible, an SMS code will arrive shortly."
   }
 }
-function binding(account, type, purpose) {
-  return {
-    accountId: account._id, accountType: type, purpose, boundPhone: account.phone, sessionVersion: account.sessionVersion
-  }
-}
-async function recipient(input, current, type) {
-  if (!current) {
-    fields(input, ["accountType", "identifier", "channel"])
-    const accountType = option(input.accountType, ["guest", "admin"], "account type")
-    if (input.channel !== undefined) option(input.channel, ["sms"], "verification channel")
-    const phone = phoneNumber(input.identifier)
-    const account = await accountModel(accountType).findOne({
-      phone, isActive: true, ...(accountType === "admin" ? verifiedAdmin : {})
-    }).lean()
-    return { account, accountType, phone, purpose: "RECOVERY" }
-  }
-  fields(input, type === "guest" ? ["phone", "password", "challengeId"] : [])
-  if (input.phone === undefined && input.challengeId === undefined) {
-    return { account: current, accountType: type, phone: current.phone, purpose: "PHONE_VERIFY" }
-  }
-  const purpose = "PHONE_CHANGE"
-  if (input.challengeId !== undefined) {
-    fields(input, ["challengeId"])
-    const previous = await OTPChallenge.findOne({
-      ...binding(current, type, purpose), challengeId: codeId(input.challengeId), codeExpiresAt: { $gt: new Date() },
-      consumedAt: null, activePhone: { $type: "string" }, attempts: { $lt: maxAttempts }
-    }).lean()
-    check(previous, "This request has expired. Start again.", 400, "OTP_EXPIRED")
-    return { account: current, accountType: type, phone: previous.phone, purpose }
-  }
-  const phone = phoneNumber(input.phone)
-  check(phone !== current.phone, "Enter a different mobile number.")
-  await limit("verify-phone-change-password", current._id, 5, 900)
-  const account = await accountModel(type).findOne({ _id: current._id, phone: current.phone, isActive: true,
-    sessionVersion: current.sessionVersion }).select("+passwordHash").lean()
-  check(account && typeof input.password === "string" && Buffer.byteLength(input.password) <= 72 &&
-    await bcrypt.compare(input.password, account.passwordHash), "Current password is incorrect.")
-  check(!await accountModel(type).exists({ phone }), "This mobile number is already registered.", 409)
-  return { account: current, accountType: type, phone, purpose }
+async function recipient(input) {
+  fields(input, ["accountType", "identifier", "channel"])
+  const accountType = option(input.accountType, ["guest", "admin"], "account type")
+  if (input.channel !== undefined) option(input.channel, ["sms"], "verification channel")
+  const phone = phoneNumber(input.identifier)
+  const account = await accountModel(accountType).findOne({
+    phone, isActive: true, ...(accountType === "admin" ? verifiedAdmin : {})
+  }).lean()
+  return { account, accountType, phone }
 }
 
 async function decoy(accountType, phone, now) {
@@ -100,8 +69,8 @@ async function decoy(accountType, phone, now) {
   return view(record, phone)
 }
 
-async function reserve(account, type, phone, purpose, operationId, now) {
-  const owner = binding(account, type, purpose)
+async function reserve(account, accountType, phone, operationId, now) {
+  const owner = { accountId: account._id, accountType, purpose: "RECOVERY", boundPhone: account.phone, sessionVersion: account.sessionVersion }
   const started = {
     resendAt: after(now, cooldown), operationId, operationUntil: after(now, operationWindow),
     expiresAt: after(now, lifetime + operationWindow)
@@ -122,64 +91,47 @@ async function reserve(account, type, phone, purpose, operationId, now) {
   }
 }
 
-export async function requestOtp(input, client, current = null, delivery = smsVerification, type = "guest") {
+export async function requestOtp(input, client, delivery = smsVerification) {
   await limit("verify-send-ip", client, limitSetting("OTP_SMS_IP_LIMIT", 20, 100), 3600)
-  const { account, accountType, phone, purpose } = await recipient(input, current, type)
+  const { account, accountType, phone } = await recipient(input)
   if (!delivery.available() || !await OTPChallenge.collection.indexExists("one_verify_session_per_phone")) throw unavailable()
   await waitBetweenCodes(phone)
   await limit("verify-send-phone", phone, limitSetting("OTP_SMS_PHONE_LIMIT", 4, 10), 3600)
   const now = new Date()
   if (!account) return decoy(accountType, phone, now)
   const operationId = token()
-  const record = await reserve(account, accountType, phone, purpose, operationId, now)
-  if (!record) {
-    if (current) throw new AppError(429, "This mobile number has an active verification. Please try again later.", "OTP_LIMITED")
-    return decoy(accountType, phone, now)
-  }
+  const record = await reserve(account, accountType, phone, operationId, now)
+  if (!record) return decoy(accountType, phone, now)
   const gate = { _id: record._id, operationId }
   let providerSid
   try {
     providerSid = await delivery.start(phone)
     if (typeof providerSid !== "string" || !providerSid) throw unavailable()
-  } catch (error) {
+  } catch {
     await OTPChallenge.updateOne(gate, { $unset: { ...clearOperation, providerSid: 1 } })
-    if (current) throw error instanceof AppError ? error : unavailable()
     return view(record)
   }
   await OTPChallenge.updateOne(gate, { $set: { providerSid }, $unset: clearOperation })
   return view(record)
 }
 
-export async function phoneOtpStatus(current, type, change = false) {
-  const purpose = change ? "PHONE_CHANGE" : "PHONE_VERIFY"
-  check(!change || type === "guest", "Unsupported verification request.")
-  const pending = await OTPChallenge.findOne({
-    ...binding(current, type, purpose), providerSid: { $type: "string" },
-    codeExpiresAt: { $gt: new Date() }, consumedAt: null, attempts: { $lt: maxAttempts }
-  }).lean()
-  return { available: smsVerification.available(), maskedPhone: masked(current.phone), pending: pending ? view(pending) : null }
-}
-
-export async function verifyOtp(input, client, current = null, delivery = smsVerification, type = "guest") {
-  fields(input, current && type === "guest" ? ["challengeId", "code", "change"] : ["challengeId", "code"])
+export async function verifyOtp(input, client, delivery = smsVerification) {
+  fields(input, ["challengeId", "code"])
   const challengeId = codeId(input.challengeId)
-  if (input.change !== undefined) check(input.change === true, "Unsupported verification request.")
   check(typeof input.code === "string" && /^\d{6}$/.test(input.code), "Enter the six-digit verification code.")
   await limit("verify-check-ip", client, 60, 900)
   if (!delivery.available()) throw unavailable()
-  const purpose = current ? (input.change ? "PHONE_CHANGE" : "PHONE_VERIFY") : "RECOVERY"
   const now = new Date()
   const operationId = token()
-  const gate = { challengeId, purpose, codeExpiresAt: { $gt: now }, consumedAt: null,
+  const gate = { challengeId, purpose: "RECOVERY", codeExpiresAt: { $gt: now }, consumedAt: null,
     attempts: { $lt: maxAttempts }, providerSid: { $type: "string" }, ...availableSlot(now) }
-  if (current) Object.assign(gate, binding(current, type, purpose))
   const record = await OTPChallenge.findOneAndUpdate(gate, {
     $inc: { attempts: 1 }, $set: { operationId, operationUntil: after(now, operationWindow) }
   }, { returnDocument: "after" }).lean()
   if (!record) throw invalidCode()
   const accountGate = {
     _id: record.accountId, isActive: true, phone: record.boundPhone, sessionVersion: record.sessionVersion,
-    ...(record.accountType === "admin" ? (purpose === "RECOVERY" ? verifiedAdmin : {role:"ADMIN"}) : {})
+    ...(record.accountType === "admin" ? verifiedAdmin : {})
   }
   const slot = { _id: record._id, operationId }
   const model = accountModel(record.accountType)
@@ -187,35 +139,25 @@ export async function verifyOtp(input, client, current = null, delivery = smsVer
     if (!await model.exists(accountGate)) throw invalidCode()
     let approved
     try { approved = await delivery.verify(record.phone, record.providerSid, input.code) }
-    catch (error) {
-      if (!current) throw invalidCode()
-      throw error instanceof AppError ? error : unavailable()
-    }
+    catch { throw invalidCode() }
     if (approved !== true) throw invalidCode()
     const consumedAt = new Date()
-    const grant = purpose === "RECOVERY" ? token() : null
-    const recovery = grant ? {
-      resetDigest: digest(challengeId, grant), resetExpiresAt: after(consumedAt, lifetime), expiresAt: after(consumedAt, lifetime)
-    } : {}
+    const grant = token()
+    const resetExpiresAt = after(consumedAt, lifetime)
     const consumed = await OTPChallenge.updateOne({ ...slot, codeExpiresAt: { $gt: consumedAt }, consumedAt: null },
-      { $set: { consumedAt, ...recovery }, $unset: { ...clearOperation, activePhone: 1 } })
+      { $set: { consumedAt, resetDigest: digest(challengeId, grant), resetExpiresAt, expiresAt: resetExpiresAt },
+        $unset: { ...clearOperation, activePhone: 1 } })
     if (!consumed.modifiedCount) throw invalidCode()
-    if (grant) return { grant }
-    const change = purpose === "PHONE_CHANGE"
-    const account = await model.findOneAndUpdate(accountGate, {
-      $set: { phoneVerifiedAt: consumedAt, ...(change ? { phone: record.phone } : {}) },
-      ...(change ? { $inc: { sessionVersion: 1 } } : {})
-    }, { returnDocument: "after" })
-    check(account, "Sign in again and request a new code.", 401)
-    return { verified: true, ...(change ? { account } : {}) }
+    return { grant }
   } finally {
     await OTPChallenge.updateOne(slot, { $unset: clearOperation })
   }
 }
 
-export async function resetPassword(input, client) {
+export async function resetPassword(input, client, delivery = smsVerification) {
   fields(input, ["challengeId", "grant", "password", "confirmPassword"])
   await limit("password-reset-source", client, 40, 900)
+  if (!delivery.available()) throw unavailable()
   const challengeId = codeId(input.challengeId)
   const grant = codeId(input.grant)
   const password = passwordPair(input.password, input.confirmPassword)

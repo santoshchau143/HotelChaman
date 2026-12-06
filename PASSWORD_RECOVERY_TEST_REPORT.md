@@ -1,5 +1,5 @@
 # Password recovery testing
 
-The isolated suite covers guest and administrator SMS recovery, expiry, resend cooldown, five-attempt limits, single-use reset grants, role separation and session revocation. The administrator test first verifies the fixture's registered mobile number, then checks recovery and both password sign-in identifiers. The actual administrator's password and verification record are preserved.
+Phase 10 isolated tests cover guest recovery, admin recovery with a previously verified number, decoy replies, expiry, cooldown, attempt limits, provider unavailability, reset-grant replay and session revocation. The administrator recovery test represents an already verified phone in the isolated fixture database. The actual administrator and its verification record are untouched.
 
-Chromium exercises the guest reset form and SMS recovery enrollment in Admin Settings. The test runner intercepts the Twilio SDK transport with isolated fixtures. Actual SMS receipt, provider approval and live recovery are **DEFERRED — PAID PROVIDER REQUIRED**. [Phase 6 results](PHASE_6_TEST_REPORT.md)
+Chromium covers the recovery form and verifies that the old enrollment flows are absent. The test environment intercepts the Twilio transport. Actual SMS receipt, provider approval and live recovery remain **DEFERRED — PAID PROVIDER REQUIRED**. [Phase 10 results](PHASE_10_FINAL_REPORT.md)

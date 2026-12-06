@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useId, useState } from "react"
 import { api, formValues } from "./client-api"
-import { useAction, useResource } from "./client-hooks"
+import { useAction } from "./client-hooks"
 
 export function PasswordField({ name = "password", label = "Password", autoComplete = "current-password", strong = false }) {
   const [visible, setVisible] = useState(false)
@@ -38,9 +38,9 @@ export function AuthForm({ type = "guest", register = false, next }) {
     event.preventDefault()
     const values = formValues(event)
     action.run(async () => {
-      const data = register ? { ...matching(values), smsConsent: values.smsConsent === "on" } : values
+      const data = register ? matching(values) : values
       await api("/api/auth/" + type + (register ? "/register" : "/login"), { method: "POST", data })
-      router.replace(register ? "/profile" + continuation : target)
+      router.replace(target)
       router.refresh()
     })
   }
@@ -50,8 +50,8 @@ export function AuthForm({ type = "guest", register = false, next }) {
       {register && <label>Full name<input name="fullName" autoComplete="name" minLength={2} maxLength={100} required /></label>}
       <label>{admin ? "Email or mobile number" : "Mobile number"}<input name={register ? "phone" : "identifier"} type={admin ? "text" : "tel"} autoComplete="username" minLength={admin ? 3 : 10} maxLength={admin ? 254 : 22} required /></label>
       {register ? <PasswordPair /> : <PasswordField />}
-      {register && <><label className="payment-choice"><input name="smsConsent" type="checkbox" required />
-        I accept the hotel policies and consent to an SMS verification code.</label>
+      {register && <><label className="payment-choice"><input type="checkbox" required />
+        I accept the hotel policies.</label>
         <Link href="/policies" className="text-link">Read hotel policies</Link></>}
       <FormFeedback error={action.error} />
       <button className="button dark" type="submit" disabled={action.pending}>{action.pending ? "Please wait…" : register ? "Register" : "Sign In"}</button>
@@ -63,11 +63,9 @@ export function AuthForm({ type = "guest", register = false, next }) {
     </div>
   </div>
 }
-export function RecoveryForm({ type = "guest", verification = false, change = false, onVerified }) {
-  const base = verification ? "/api/auth/" + type + "/phone/" : "/api/auth/recovery/"
-  const status = useResource(verification ? base + "request" + (change ? "?change=1" : "") : null)
-  const [result, setResult] = useState(undefined)
-  const challenge = result === undefined ? status.value?.pending : result
+export function RecoveryForm({ type = "guest" }) {
+  const base = "/api/auth/recovery/"
+  const [challenge, setChallenge] = useState(null)
   const [identifier, setIdentifier] = useState("")
   const [grant, setGrant] = useState(null)
   const [done, setDone] = useState(false)
@@ -80,67 +78,47 @@ export function RecoveryForm({ type = "guest", verification = false, change = fa
   }, [challenge?.expiresAt])
   const expires = challenge?.expiresAt ? Date.parse(challenge.expiresAt) <= now : false
   const remaining = challenge?.resendAt ? Math.max(0, Math.ceil((Date.parse(challenge.resendAt) - now) / 1000)) : 0
-  const disabled = action.pending || status.loading || status.value?.available === false
   const loginPath = type === "admin" ? "/admin/login" : "/login"
-  function begin(input = {}) {
-    const data = !verification ? { accountType: type, identifier: input.identifier || identifier } :
-      change ? (challenge ? { challengeId: challenge.challengeId } : input) : {}
+  function begin(mobile) {
     action.run(async () => {
-      const next = await api(base + "request", { method: "POST", data })
-      if (!verification) setIdentifier(data.identifier)
+      const next = await api(base + "request", { method: "POST", data: { accountType: type, identifier: mobile } })
+      setIdentifier(mobile)
       setNow(Date.now())
-      setResult(next)
+      setChallenge(next)
     })
   }
   function submit(event) {
     event.preventDefault()
     const input = formValues(event)
-    if (!challenge && !grant) { begin(input); return }
+    if (!challenge) { begin(input.identifier); return }
     action.run(async () => {
       if (grant) {
         await api(base + "reset", { method: "POST", data: { ...matching(input), grant, challengeId: challenge.challengeId } })
         setDone(true)
         return
       }
-      const response = await api(base + "verify", { method: "POST", data: {
-        ...input, challengeId: challenge.challengeId, ...(change ? { change: true } : {})
-      } })
-      if (verification) {
-        setDone(true)
-        onVerified?.()
-      } else {
-        setGrant(response.grant)
-      }
+      const response = await api(base + "verify", { method: "POST", data: { ...input, challengeId: challenge.challengeId } })
+      setGrant(response.grant)
     })
   }
-  if (done && verification) return <FormFeedback message={change ? "Mobile number updated and verified." : "Mobile number verified."} />
   if (done) return <div className="panel"><h1>Password updated</h1><p>Sign in with your new password.</p><div className="form-nav"><Link className="button dark" href={loginPath}>Sign In</Link></div></div>
-  return <div className={verification ? "" : "panel"}>
-    {verification ? <h3>{change ? "Verify a new mobile number" : "Verify mobile"}</h3> : <h1>Reset password</h1>}
+  return <div className="panel">
+    <h1>Reset password</h1>
     <form className="stack-form" method="post" onSubmit={submit}>
-      {!challenge && !verification && <label>Registered mobile number<input name="identifier" type="tel" autoComplete="tel" defaultValue={identifier} required /></label>}
-      {!challenge && change && <>
-        <label>New mobile number<input name="phone" type="tel" autoComplete="tel" required /></label>
-        <PasswordField name="password" label="Current password" />
-      </>}
-      {!grant && (challenge?.maskedPhone || (verification && !change && status.value?.maskedPhone)) &&
-        <p className="field-help">Mobile number {challenge?.maskedPhone || status.value.maskedPhone}</p>}
+      {!challenge && <label>Registered mobile number<input name="identifier" type="tel" autoComplete="tel" defaultValue={identifier} required /></label>}
+      {challenge && !grant && <p className="field-help">Mobile number {challenge.maskedPhone}</p>}
       {challenge && !grant && !expires && <label>Verification code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required /></label>}
       {grant && <PasswordPair />}
-      <FormFeedback error={action.error || status.error || (status.value?.available === false ? "SMS verification is temporarily unavailable." : null)}
-        message={grant ? null : expires ? "The code has expired. Request another code." : challenge?.message} />
-      {(!challenge || grant || !expires) && <button className="button dark" type="submit" disabled={disabled}>
+      <FormFeedback error={action.error} message={grant ? null : expires ? "The code has expired. Request another code." : challenge?.message} />
+      {(!challenge || grant || !expires) && <button className="button dark" type="submit" disabled={action.pending}>
         {action.pending ? "Please wait…" : grant ? "Reset Password" : challenge ? "Verify Code" : "Send SMS Code"}
       </button>}
       {challenge && !grant && <div className="form-nav">
-        <button type="button" className="button outline" disabled={disabled || remaining > 0} onClick={() => {
-          if (change && expires) setResult(null)
-          else begin()
-        }}>{remaining > 0 ? "Resend in " + remaining + "s" : "Resend SMS"}</button>
-        {(!verification || change) && <button type="button" className="text-link" disabled={action.pending} onClick={() => setResult(null)}>Use another mobile number</button>}
+        <button type="button" className="button outline" disabled={action.pending || remaining > 0} onClick={() => begin(identifier)}>{remaining > 0 ? "Resend in " + remaining + "s" : "Resend SMS"}</button>
+        <button type="button" className="text-link" disabled={action.pending} onClick={() => setChallenge(null)}>Use another mobile number</button>
       </div>}
     </form>
-    {!verification && <div className="form-nav"><Link className="text-link" href={loginPath}>Back to sign in</Link></div>}
+    <div className="form-nav"><Link className="text-link" href={loginPath}>Back to sign in</Link></div>
   </div>
 }
 

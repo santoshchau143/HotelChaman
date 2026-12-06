@@ -6,8 +6,8 @@ import { Menu, UserRound, X } from "lucide-react"
 import { useRef, useState } from "react"
 import { SITE_LINKS } from "@/config/hotel"
 
-export function Brand({ name }) {
-  return <Link className="brand" href="/">
+export function Brand({ name, onClick }) {
+  return <Link className="brand" href="/" onClick={onClick}>
     <Image src="/images/logo/crest.jpeg" width={45} height={45} alt="" />
     <span>{name}<small>BASTI · UTTAR PRADESH</small></span>
   </Link>
@@ -23,7 +23,7 @@ export function SiteNav({ name }) {
   }
   return <header className="site-header" onKeyDown={closeOnEscape}>
     <div className="shell nav-inner">
-      <Brand name={name} />
+      <Brand name={name} onClick={() => setMenu(false)} />
       <button ref={toggle} className="icon-button menu-toggle" type="button" aria-controls="site-menu" aria-expanded={menu} aria-label={menu ? "Close menu" : "Open menu"} onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>
       <nav id="site-menu" aria-label="Main navigation" className={menu ? "site-nav open" : "site-nav"}>
         {SITE_LINKS.map(([href, label]) => <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined} onClick={() => setMenu(false)}>{label}</Link>)}

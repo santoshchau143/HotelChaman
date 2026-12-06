@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { useState, useRef } from "react"
 import { currency, ROOM_CATEGORIES } from "@/config/hotel"
 import { api, formValues, statusText } from "./client-api"
-import { ChangePassword, FormFeedback, Logout, RecoveryForm, safeNext } from "./auth-forms"
+import { ChangePassword, FormFeedback, Logout, safeNext } from "./auth-forms"
 import { useAction, useResource } from "./client-hooks"
 import { StayForm } from "./stay-form"
 
@@ -157,10 +157,6 @@ export function Checkout({ selection }) {
     <Link className="button dark" href={guestLogin(path)}>Guest Login</Link><Link className="button outline" href={"/register?next=" + encodeURIComponent(path)}>Register</Link></div></div>
   if (account.loading || availability.loading || settings.loading) return <div className="skeleton" role="status" aria-label="Loading checkout" />
   if (account.error || availability.error || settings.error) return <FormFeedback error={account.error || availability.error || settings.error} />
-  if (!account.value?.phoneVerifiedAt) return <div className="panel">
-    <h2>Verify your mobile number</h2><p>Verify your mobile number to confirm a booking.</p>
-    <Link className="button dark" href={"/profile?next=" + encodeURIComponent(path)}>Verify Mobile</Link>
-  </div>
   if (!item) return <div className="panel"><h2>Room unavailable</h2><p>Check your bookings if you recently reserved this stay, or search for a different room.</p><div className="form-nav">
     <Link className="button dark" href={"/booking?" + searchParams({ ...dates, roomType })}>Search Rooms</Link><Link className="button outline" href="/profile">My Bookings</Link></div>
     <button type="button" className="button outline" disabled={action.pending} onClick={checkout}>Recover previous checkout</button>
@@ -174,7 +170,6 @@ export function Checkout({ selection }) {
         <label className="payment-choice"><input type="radio" name="method" value="RAZORPAY" disabled={!settings.value.onlinePaymentsAvailable} checked={method === "RAZORPAY"} onChange={() => setMethod("RAZORPAY")} /><span>Razorpay <small>{settings.value.onlinePaymentsAvailable ? "Payment options appear in Razorpay Checkout." : "Online payments are currently unavailable."}</small></span></label>
         <p className="field-help"><Link href="/policies" className="text-link">View booking and cancellation policies</Link></p>
         <FormFeedback error={action.error} />
-        {action.error?.code === "PHONE_REQUIRED" && <Link className="text-link" href="/profile">Verify your mobile number</Link>}
         {booking ? <Link className="button dark" href={"/booking/" + booking._id}>View Booking</Link> : <button type="submit" className="button dark" disabled={action.pending}>{action.pending ? "Preparing booking…" : method === "RAZORPAY" ? "Continue to Payment" : "Confirm Booking"}</button>}
       </form>
     </div>
@@ -218,11 +213,9 @@ export function GuestDashboard({ next }) {
       {list.value && <Pagination {...list.value} onPage={setPage} />}
     </div>
     <aside className="panel stack"><h2>Profile</h2><Definition rows={[
-      ["Name", account.value.fullName], ["Mobile", account.value.phone], ["Mobile verification", account.value.phoneVerifiedAt ? "Verified" : "Not verified"]
+      ["Name", account.value.fullName], ["Mobile", account.value.phone]
     ]} />
-      {!account.value.phoneVerifiedAt && <RecoveryForm verification onVerified={account.reload} />}
-      {account.value.phoneVerifiedAt && safeNext(next) !== "/profile" && <Link className="button dark" href={safeNext(next)}>Continue Booking</Link>}
-      <details><summary>Change mobile number</summary><RecoveryForm verification change onVerified={account.reload} /></details>
+      {safeNext(next) !== "/profile" && <Link className="button dark" href={safeNext(next)}>Continue Booking</Link>}
       <details><summary>Change password</summary><ChangePassword /></details>
       <Logout />
     </aside>

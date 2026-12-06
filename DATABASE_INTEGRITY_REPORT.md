@@ -1,18 +1,13 @@
-# Database integrity report
+# Phase 11 database integrity report
 
-Phase 5 reran the read-only audit. The approved local database still has one administrator, 22 room records including both inactive legacy rooms, six services, and no guest, booking, payment or enquiry records. All 13 collection index checks passed. The duplicate, amount, reference and allocation checks reported zero anomalies in the measured data.
-
-Room-night exclusivity uses an atomic MongoDB write on the physical room document with an overlap predicate. The pre-existing unique indexes cover room number, booking request identity and applicable payment references. The isolated contention tests exercised that storage model.
-
-Read-only check on the authorized MongoDB standalone instance at port 27017. The target database was `grand_hotel_chaman`. `node scripts/audit-local.js` checked schemas, declared indexes, relationships and selected values without displaying credentials or modifying stored records.
-
-| Area | Observed | Result |
+| Check | Result | Evidence |
 | --- | --- | --- |
-| Collections and model indexes | All 13 expected collections present. No missing declared indexes. Strict guest phone validator present. | PASS |
-| Inventory | 10 provisional AC at 59,900 paise and 10 provisional Non-AC at 49,900 paise, capacity two each. Both legacy demo rooms inactive and retained. | PASS |
-| References and allocations | Zero measured broken references, orphan allocations, overlaps, expired hold allocations or duplicate room numbers. Room-night ownership is embedded on physical room records. | PASS |
-| Counts | One administrator, 22 room records and six services. No guests, bookings, payments or enquiries in the main local database at inspection. | PASS |
-| Sampled amounts and states | No invalid room, booking or payment values returned by the targeted queries. Historical record checks on empty collections rely on the isolated regression data. | PASS |
-| Production inventory and live Atlas | Provisional inventory excluded in production-mode smoke. Atlas connection and production records unverified. | PARTIAL |
+| Local MongoDB schema | PASS | All 13 expected collections and declared index checks passed. The strict guest phone validator was present. |
+| Local inventory and references | PASS | 20 provisional rooms and two inactive demo rooms. The read-only report found zero duplicate room numbers, invalid values, orphan references or allocations, overlapping allocations and expired hold allocations. |
+| Local preservation | PASS | Before and after read-only fingerprints matched for business collections and the existing administrator. The digest excluded transient rate limits, OTP challenges and session revocations. |
+| Atlas TLS and role scope | PASS | SRV and DNS, TLS-authenticated ping, selected database and read access passed. `atlasAdmin` was absent and the exact `readWrite` scope for `grand_hotel_chaman` passed. |
+| Atlas schema | PASS | 13 expected collections, all 34 expected indexes and strict guest validator verified. No unexpected collection. |
+| Atlas data preservation | PASS for audit scope | Atlas access was read-only. The live public responses reported one room and zero services. Unrelated cloud records, administrator credentials and private guest data were outside the audit. |
+| Allocation, uniqueness and integrity with populated bookings | PASS in fixtures | Isolated tests exercised concurrent and boundary-date allocation, booking and payment references, expired holds, idempotency and payment transitions. Production record-level integrity remains unverified. |
 
-See [regression evidence](PHASE_4_TEST_REPORT.md) for populated booking, payment and enquiry cases. The audit reports anomalies for review and performs no repair.
+The local and cloud application databases remained separate. Test fixtures ran against uniquely named local databases. The approved permanent Atlas IPv4 allowlist remains an operational exposure of the deployed portfolio site. No Atlas settings were changed during this audit.

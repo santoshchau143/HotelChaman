@@ -1,6 +1,6 @@
 # Final implementation report
 
-Phase 6 replaced email OTP and Programmable Messaging with mobile-only Twilio Verify. Password login remains available, and booking requires mobile verification in every environment. Actual SMS delivery is **DEFERRED — PAID PROVIDER REQUIRED**. See the [Phase 6 final report](PHASE_6_FINAL_REPORT.md).
+Phase 6 replaced email OTP and Programmable Messaging with mobile-only Twilio Verify. Phase 10 limits OTP to forgotten-password recovery, enables counter booking for unverified guests, and uses rupees in the admin price editor. Actual SMS delivery is **DEFERRED — PAID PROVIDER REQUIRED**. See the [Phase 6 final report](PHASE_6_FINAL_REPORT.md).
 
 Phase 5C rechecked the staged release and reran the local regressions. The release gate requires the actual administrator rotation and a final post-rotation audit.
 

@@ -4,7 +4,7 @@ import { useState } from "react"
 import { currency, HOTEL_ADDRESS, HOTEL_NAME } from "@/config/hotel"
 import { api, formValues, statusText } from "./client-api"
 import { useAction, useResource } from "./client-hooks"
-import { ChangePassword, FormFeedback, RecoveryForm } from "./auth-forms"
+import { ChangePassword, FormFeedback } from "./auth-forms"
 import { BookingRecord, Pagination, Status } from "./booking-client"
 import { adminApi, BookingControls, Choice, EnquiryItem, enquiryStates, GuestItem, NotificationItem, options, PaymentItem, RoomEditor } from "./admin-records"
 import { localToday } from "./stay-form"
@@ -113,14 +113,10 @@ function SettingsEditor({ initial }) {
 }
 export function Settings() {
   const data = useResource(adminApi + "settings")
-  const account = useResource("/api/auth/admin/me")
   return <><h1>Settings</h1><FormFeedback error={data.error} />
     {data.loading && <div className="skeleton" role="status" aria-label="Loading settings" />}
     {data.value !== undefined && <div className="dashboard-grid"><SettingsEditor initial={data.value} />
-      <aside className="panel stack"><h2>Change admin password</h2><ChangePassword type="admin" />
-        {account.value && (account.value.phoneVerifiedAt ? <p>Recovery mobile verified.</p> :
-          <RecoveryForm type="admin" verification onVerified={account.reload} />)}
-      </aside></div>}
+      <aside className="panel stack"><h2>Change admin password</h2><ChangePassword type="admin" /></aside></div>}
   </>
 }
 

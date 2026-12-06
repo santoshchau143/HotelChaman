@@ -4,7 +4,7 @@ See the [Phase 6 final report](PHASE_6_FINAL_REPORT.md), [Twilio Verify guide](T
 
 Use the authenticated password change form under **Admin Settings** to rotate an existing administrator password. Keep private configuration in the ignored local environment file.
 
-A hotel website, guest booking portal and staff console for The Grand Hotel Chaman in Basti. Guests can search room availability, register with a mobile number, reserve with Pay at Counter or Razorpay, view booking history, download confirmations and submit service enquiries. The staff console manages rooms, bookings, guests, payments, enquiries, notifications and hotel settings.
+A hotel website, guest booking portal and staff console for The Grand Hotel Chaman in Basti. Guests can search room availability, register with a mobile number, reserve with Pay at Counter, view booking history, download confirmations and submit service enquiries. The staff console manages rooms, bookings, guests, payments, enquiries, notifications and hotel settings.
 
 ## Local setup
 
@@ -40,7 +40,7 @@ See the [hotel configuration checklist](HOTEL_CONFIGURATION_CHECKLIST.md) for th
 
 The application uses JavaScript, React, Tailwind, Lucide, Mongoose, JWT cookies and bcrypt. Razorpay handles online payments, Twilio Verify v2 handles mobile SMS verification and PDFKit generates booking documents.
 
-**Actual SMS delivery is DEFERRED — PAID PROVIDER REQUIRED.** Guest and administrator password sign-in, public pages and existing booking history remain available. New bookings require a verified guest mobile number in every environment. Pending mobile verification, mobile changes and SMS recovery remain unavailable while Verify is unconfigured. The administrator retains both email and mobile password sign-in.
+**Actual SMS delivery is DEFERRED — PAID PROVIDER REQUIRED.** In the Phase 10 candidate, guests register and sign in with a mobile number and password. Authenticated guests can confirm Pay at Counter bookings without verifying their mobile. OTP is reserved for forgotten-password recovery, which stays unavailable while Verify is unconfigured. Administrators retain email and mobile password sign-in. The room editor accepts nightly amounts in rupees and stores integer paise. [Phase 10 report](PHASE_10_FINAL_REPORT.md)
 
 ## Verification and production
 
@@ -57,6 +57,8 @@ After a successful build, `node --env-file-if-exists=.env.local scripts/smoke-lo
 
 The test suites create uniquely named local test databases on port 27017 and inject fake delivery and payment providers. Existing database contents are preserved. The browser suite starts its own server on port 3101.
 
+The combined Phase 10 and Phase 11 candidate limits Razorpay configuration to Test Mode, closes the mobile menu when guests select the hotel logo and dates receipts using the hotel calendar. See the [Phase 11 release report](PHASE_11_FINAL_REPORT.md) for local checks and the separate live-site results.
+
 Read [the API reference](API_DOCUMENTATION.md), [business rules](BUSINESS_RULES.md), [test report](TEST_REPORT.md) and [deployment guide](NETLIFY_DEPLOYMENT.md) before preparing a production release.
 
 
@@ -64,3 +66,8 @@ Read [the API reference](API_DOCUMENTATION.md), [business rules](BUSINESS_RULES.
 ## MongoDB Atlas and deployment preparation
 
 Local development continues to use the existing MongoDB instance. The Atlas setup guide covers an independent cloud URI and read-only verification before initialization. The Netlify checklist covers Phase 8 after approval. [Atlas setup](MONGODB_ATLAS_SETUP_GUIDE.md) · [Netlify checklist](NETLIFY_DEPLOYMENT_CHECKLIST.md)
+
+
+## Netlify deployment
+
+[Phase 8 readiness](PHASE_8_FINAL_REPORT.md) · [Netlify setup](NETLIFY_SETUP_GUIDE.md). The [portfolio demonstration](https://grandhotelchaman.netlify.app) is live on Netlify Free. See the [Phase 9 verification report](PHASE_9_FINAL_REPORT.md) for tested functionality and remaining limitations. Actual SMS delivery remains **DEFERRED — PAID PROVIDER REQUIRED**.
