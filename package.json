@@ -1,0 +1,42 @@
+{
+  "name": "grand-hotel-chaman",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "next dev --hostname localhost",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "test": "node --env-file-if-exists=.env.local --test tests/unit/*.test.js tests/integration/*.test.js",
+    "test:e2e": "playwright test",
+    "setup:db": "node --env-file-if-exists=.env.local scripts/setup.js db",
+    "setup:admin": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/setup.js admin",
+    "seed:services": "node --env-file-if-exists=.env.local scripts/setup.js services",
+    "seed:demo": "node --env-file-if-exists=.env.local scripts/setup.js demo",
+    "seed:provisional": "node --env-file-if-exists=.env.local scripts/setup.js provisional"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "jsonwebtoken": "^9.0.0",
+    "lucide-react": "*",
+    "mongoose": "^9.0.0",
+    "next": "^16.0.0",
+    "nodemailer": "*",
+    "pdfkit": "0.21.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "sharp": "*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@tailwindcss/postcss": "^4.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-next": "^16.0.0",
+    "postcss": "^8.0.0",
+    "tailwindcss": "^4.0.0"
+  }
+}
