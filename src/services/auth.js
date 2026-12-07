@@ -22,8 +22,8 @@ export function accountLookup(type, identifier) {
     : { phone: phoneNumber(identifier) }
 }
 export function publicAccount(account) {
-  const { _id, fullName, phone, email, phoneVerifiedAt, emailVerifiedAt, isActive, role } = account
-  return { _id, fullName, phone, email, phoneVerifiedAt, emailVerifiedAt, isActive, role }
+  const { _id, fullName, phone, email, phoneVerifiedAt, emailVerifiedAt, isActive, role, createdAt } = account
+  return { _id, fullName, phone, email, phoneVerifiedAt, emailVerifiedAt, isActive, role, createdAt }
 }
 export async function limit(scope, identifier, max, windowSeconds) {
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000))
@@ -75,6 +75,8 @@ export function verifySession(type, token) {
       && Number.isInteger(value.version) && Number.isInteger(value.exp) ? value : null
   } catch { return null }
 }
+export const hasSessionCookie = (request, type) => Boolean(request.cookies.get(cookieNames[type])?.value)
+
 export async function sessionAccount(request, type, required = true) {
   const token = request.cookies.get(cookieNames[type])?.value
   const claims = token ? verifySession(type, token) : null
@@ -82,7 +84,7 @@ export async function sessionAccount(request, type, required = true) {
   const account = claims && !revoked ? await accountModel(type).findOne({
     _id: claims.sub, isActive: true, sessionVersion: claims.version, ...(type === "admin" ? { role: "ADMIN" } : {})
   }).lean() : null
-  if (required) check(account, "Please sign in to continue.", 401)
+  if (required) check(account, "Please sign in to continue.", 401, token ? "SESSION_EXPIRED" : undefined)
   return account
 }
 export async function revokeSession(request, type) {

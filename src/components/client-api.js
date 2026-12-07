@@ -1,16 +1,37 @@
 export async function api(path, { method = "GET", data, signal } = {}) {
-  const result = await fetch(path, {
-    method, signal, cache: "no-store",
-    ...(data === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) })
-  })
+  const controller = method === "GET" ? new AbortController() : null
+  const abortRead = () => controller.abort()
+  const deadline = controller ? setTimeout(abortRead, 12000) : null
+  if (controller && signal?.aborted) abortRead()
+  if (controller) signal?.addEventListener("abort", abortRead, { once: true })
+  let result
   let payload
-  try { payload = await result.json() } catch { throw new Error("The server returned an unexpected response.") }
+  try {
+    result = await fetch(path, {
+      method, signal: controller?.signal || signal, cache: "no-store",
+      ...(data === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) })
+    })
+    payload = await result.json()
+  } catch (error) {
+    if (signal?.aborted) throw error
+    if (controller?.signal.aborted) throw new Error("The request took too long. Please try again.")
+    if (!result || error instanceof TypeError) throw new TypeError("Unable to reach the hotel website. Check your connection and try again.", { cause: error })
+    const responseError = new Error("The server returned an unexpected response. Please try again.")
+    responseError.status = result.status
+    throw responseError
+  } finally {
+    if (controller) {
+      clearTimeout(deadline)
+      signal?.removeEventListener("abort", abortRead)
+    }
+  }
   if (!result.ok) {
-    const error = new Error(payload.error || "Something went wrong. Please try again.")
+    const error = new Error(payload?.error || "Something went wrong. Please try again.")
     error.status = result.status
-    error.code = payload.code
+    error.code = payload?.code
     throw error
   }
+  if (!payload || !Object.hasOwn(payload, "data")) throw new Error("The server returned an unexpected response. Please try again.")
   return payload.data
 }
 export const formValues = event => Object.fromEntries(new FormData(event.currentTarget))

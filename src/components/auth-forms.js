@@ -4,6 +4,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useId, useState } from "react"
 import { api, formValues } from "./client-api"
+import { guestReturnPath } from "@/lib/guest-navigation"
+import { useGuestSession } from "./guest-session"
 import { useAction } from "./client-hooks"
 
 export function PasswordField({ name = "password", label = "Password", autoComplete = "current-password", strong = false }) {
@@ -24,22 +26,20 @@ function matching(input) {
 export function FormFeedback({ error, message }) {
   return <>{error && <div className="error" role="alert">{error.message || error}</div>}{message && <div className="success" role="status">{message}</div>}</>
 }
-export function safeNext(value) {
-  if (!value || typeof value !== "string" || !/^\/(?:profile|booking|checkout)(?:[/?]|$)/.test(value) || /[\\\r\n]/.test(value)) return "/profile"
-  return value
-}
 export function AuthForm({ type = "guest", register = false, next }) {
   const router = useRouter()
   const action = useAction()
   const admin = type === "admin"
-  const target = admin ? "/admin/dashboard" : safeNext(next)
-  const continuation = next ? "?next=" + encodeURIComponent(target) : ""
+  const guestSession = useGuestSession()
+  const target = admin ? "/admin/dashboard" : guestReturnPath(next)
+  const continuation = !admin && target !== "/" ? "?next=" + encodeURIComponent(target) : ""
   function submit(event) {
     event.preventDefault()
     const values = formValues(event)
     action.run(async () => {
       const data = register ? matching(values) : values
-      await api("/api/auth/" + type + (register ? "/register" : "/login"), { method: "POST", data })
+      const account = await api("/api/auth/" + type + (register ? "/register" : "/login"), { method: "POST", data })
+      if (!admin) guestSession?.update(account)
       router.replace(target)
       router.refresh()
     })
@@ -122,7 +122,8 @@ export function RecoveryForm({ type = "guest" }) {
   </div>
 }
 
-export function ChangePassword({ type = "guest" }) {
+export function ChangePassword({ type = "guest", onExpired }) {
+  const guestSession = useGuestSession()
   const action = useAction()
   const [success, setSuccess] = useState(false)
   function submit(event) {
@@ -131,7 +132,13 @@ export function ChangePassword({ type = "guest" }) {
     const values = formValues(event)
     setSuccess(false)
     action.run(async () => {
-      await api("/api/auth/" + type + "/change-password", { method: "POST", data: matching(values) })
+      try {
+        const account = await api("/api/auth/" + type + "/change-password", { method: "POST", data: matching(values) })
+        if (type === "guest") guestSession?.update(account)
+      } catch (error) {
+        if (error.status === 401) onExpired?.()
+        throw error
+      }
       form.reset()
       setSuccess(true)
     })
@@ -143,10 +150,12 @@ export function ChangePassword({ type = "guest" }) {
   </form>
 }
 export function Logout({ type = "guest" }) {
+  const guestSession = useGuestSession()
   const router = useRouter()
   const action = useAction()
   return <div><button type="button" className="button outline" disabled={action.pending} onClick={() => action.run(async () => {
     await api("/api/auth/" + type + "/logout", { method: "POST" })
+    if (type === "guest") guestSession?.update(null)
     window.dispatchEvent(new Event("chaman-logout"))
     router.replace(type === "admin" ? "/admin/login" : "/")
     router.refresh()

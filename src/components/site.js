@@ -1,4 +1,5 @@
-import Image from "next/image"
+import { HotelImage } from "./hotel-image"
+import { FooterReservations } from "./footer-reservations"
 import Link from "next/link"
 import { ArrowRight, BedDouble, CalendarDays, Clock3, Mail, MapPin, MessageCircle, Phone, Snowflake } from "lucide-react"
 import { currency, GALLERY, ROOM_CATEGORIES, SITE_LINKS } from "@/config/hotel"
@@ -20,13 +21,13 @@ export function PageIntro({ eyebrow, title, text }) {
   </div></div>
 }
 export function Photo({ src, alt, size = "(max-width: 700px) 100vw, 45vw", position, className = "", eager }) {
-  return <div className={"photo " + className}><Image src={src} alt={alt} sizes={size} fill loading={eager ? "eager" : undefined} style={position ? { objectPosition: position } : undefined} /></div>
+  return <div className={"photo " + className}><HotelImage src={src} alt={alt} sizes={size} fill loading={eager ? "eager" : undefined} style={position ? { objectPosition: position } : undefined} /></div>
 }
 export function Hero({ name }) {
   return <>
     <section className="hero">
       <div className="hero-photo">
-        <Image src="/images/hotel/guest-room.jpeg" alt="Guest room at The Grand Hotel Chaman" fill sizes="100vw" preload style={{ objectPosition: "center 59%" }} />
+        <HotelImage src="/images/hotel/guest-room.jpeg" alt="Guest room at The Grand Hotel Chaman" fill sizes="100vw" preload style={{ objectPosition: "center 59%" }} />
       </div>
       <div className="shell hero-content">
         <p className="eyebrow"><span /> WELCOME TO BASTI</p>
@@ -93,8 +94,8 @@ export function Footer({ settings }) {
   return <footer className="site-footer"><div className="shell">
     <div className="footer-grid">
       <div><Brand name={settings.hotelName} /><p>Rooms, dining enquiries and celebrations in Basti.</p></div>
-      <nav aria-label="Footer navigation"><h2>Explore</h2>{SITE_LINKS.slice(1).map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}</nav>
-      <nav aria-label="Guest and hotel links"><h2>Reservations</h2><Link href="/booking">Check Availability</Link><Link href="/profile">My Bookings</Link><Link href="/login">Guest Login</Link><Link href="/admin/login">Admin Login</Link></nav>
+      <nav aria-label="Footer navigation"><h2>Explore</h2>{SITE_LINKS.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}</nav>
+      <FooterReservations />
       <div><h2>Contact</h2><ContactDetails settings={settings} /></div>
     </div>
     <div className="footer-bottom"><p>© {new Date().getFullYear()} {settings.hotelName}</p><div><Link href="/policies">Booking Policies</Link><Link href="/privacy">Privacy Policy</Link></div></div>

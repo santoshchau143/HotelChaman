@@ -72,7 +72,7 @@ export const CategoryBookingRequest = indexed("CategoryBookingRequest", {
 export const Payment = indexed("Payment", {
   bookingId: ref("Booking"), guestId: ref("Guest"), provider: choice(["COUNTER", "RAZORPAY"]),
   method: choice(PAYMENT_METHODS), amountInPaise: number(1), currency: { type: String, required: true, default: "INR", match: /^[A-Z]{3}$/ },
-  providerOrderId: String, providerPaymentId: String, status: choice(["PENDING", "FAILED", "RECEIVED", "REQUIRES_REVIEW", "CANCELLED"]),
+  providerOrderId: String, providerPaymentId: String, channel: { type: String, enum: ["upi", "netbanking"] }, status: choice(["PENDING", "FAILED", "RECEIVED", "REQUIRES_REVIEW", "CANCELLED"]),
   paidAt: Date, refundStatus: choice(["NONE", "PENDING", "PARTIAL", "REFUNDED"], "NONE"),
   refundedAmountInPaise: { ...number(), default: 0 }, recordedBy: ref("Admin", false), refundedAt: Date, refundedBy: ref("Admin", false)
 }, [

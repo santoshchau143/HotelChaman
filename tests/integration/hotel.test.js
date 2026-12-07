@@ -15,6 +15,7 @@ import { createOrder, handleWebhook, verifyCheckout, reconcilePayment } from "..
 import { setupAdmin, setupDatabase, seedDemo, seedProvisionalRooms, seedServices } from "../../src/services/setup.js"
 import { adminList, dashboard, guestStatus, saveRoom, saveSettings, updateEnquiry } from "../../src/services/admin.js"
 import { submitEnquiry } from "../../src/services/enquiries.js"
+import { guestProfile } from "../../src/services/guest-profile.js"
 import { receiptDetails, receiptPDF } from "../../src/services/receipt.js"
 import { hash, hotelToday } from "../../src/lib/validation.js"
 import { isolatedTestEnvironment } from "../support/isolated-db.js"
@@ -208,6 +209,33 @@ test("provider capture, failed delivery, duplicate signed events and verified re
   assert.equal((await Booking.findById(booking._id)).paymentStatus, "REFUNDED")
   assert.equal((await Payment.findOne({ providerPaymentId: paymentId })).refundStatus, "REFUNDED")
 })
+test("guest profile reports real Razorpay channels, expires holds read-only and excludes anonymous enquiries", async () => {
+  const owner = await registerGuest(asGuest("9000000180", "Guest Profile Ledger"), "profile-ledger")
+  for (const [offset, method] of [[310, "upi"], [312, "netbanking"]]) {
+    const booking = await createBooking(owner, bookingInput(offset, offset + 1, "RAZORPAY"))
+    const order = await createOrder(owner, { bookingId: String(booking._id) }, provider)
+    const paymentId = "pay_channel" + offset
+    capture(order, paymentId, { method })
+    await reconcilePayment(paymentId, { account: owner, provider })
+    if (method === "upi") await Booking.updateOne({ _id: booking._id }, { $set: { bookingStatus: "CHECKED_OUT" } })
+  }
+  const hold = await createBooking(owner, bookingInput(314, 315, "RAZORPAY"))
+  await Booking.updateOne({ _id: hold._id }, { $set: { holdExpiresAt: new Date(0) } })
+  const enquiry = { fullName: owner.fullName, phone: owner.phone, service: "restaurant", message: "Profile enquiry fixture" }
+  const owned = await submitEnquiry({ ...enquiry, idempotencyKey: randomUUID() }, owner, "profile-ledger")
+  await submitEnquiry({ ...enquiry, idempotencyKey: randomUUID() }, null, "profile-ledger")
+  await Enquiry.updateOne({ enquiryReference: owned.enquiryReference }, { $set: { adminNotes: "Internal test note" } })
+  const profile = await guestProfile(owner, 1, 1)
+  assert.deepEqual(profile.summary, { total: 3, upcoming: 1, completed: 1, cancelled: 0, pendingPayments: 0 })
+  const channels = profile.bookings.items.filter(item => item.payment.hasReceipt).map(item => item.payment.channel)
+  assert.deepEqual(channels.sort(), ["netbanking", "upi"])
+  assert.equal(profile.bookings.items.find(item => item._id.equals(hold._id)).bookingStatus, "EXPIRED")
+  assert.equal((await Booking.findById(hold._id)).bookingStatus, "PENDING_PAYMENT")
+  assert.deepEqual(profile.enquiries.items.map(item => item.reference), [owned.enquiryReference])
+  assert.ok(!Object.hasOwn(profile.enquiries.items[0], "adminNotes"))
+  assert.ok(!Object.hasOwn(profile.bookings.items.find(item => item.payment.channel === "upi").payment, "providerPaymentId"))
+})
+
 test("late capture and wrong amount enter reconciliation without rebooking", async () => {
   for (const [at, late] of [[39, true], [42, false]]) {
     const { booking, order } = await checkout(at)

@@ -39,3 +39,7 @@ Thumbs.db
 /PHASE_5B_FINAL_REPORT.md
 /PHASE_5C_FINAL_REPORT.md
 
+
+# Ignore all Markdown documentation except root README
+*.md
+!/README.md

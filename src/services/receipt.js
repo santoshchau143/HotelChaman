@@ -7,11 +7,12 @@ export const dateLabel = value => {
   if (!value) return ""
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value))
 }
-export function receiptDetails(booking, hotelName = HOTEL_NAME) {
+export function receiptDetails(booking, hotelName = HOTEL_NAME, document) {
   const paid = booking.paymentStatus === "PAID"
   const confirmed = ["CONFIRMED", "CHECKED_IN"].includes(booking.bookingStatus)
-  const title = paid ? "Payment Receipt — Paid" : confirmed && booking.paymentStatus === "UNPAID"
-    ? "Booking Confirmation — Payment Due" : "Booking and Payment Statement"
+  const title = document === "confirmation" ? (paid ? "Booking Confirmation" : "Booking Confirmation — Payment Due")
+    : paid ? "Payment Receipt — Paid" : confirmed && booking.paymentStatus === "UNPAID"
+      ? "Booking Confirmation — Payment Due" : "Booking and Payment Statement"
   const roomType = booking.roomPriceSnapshot.roomType || booking.requestedRoomType
   const category = { AC: "AC", NON_AC: "Non-AC" }[roomType] || booking.roomPriceSnapshot.title
   const rows = [

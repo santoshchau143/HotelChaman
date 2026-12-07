@@ -1,16 +1,16 @@
 "use client"
-import Image from "next/image"
+import { HotelImage } from "./hotel-image"
 import Link from "next/link"
 import { ArrowRight, CreditCard, Download, Printer } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useState, useRef } from "react"
 import { currency, ROOM_CATEGORIES } from "@/config/hotel"
 import { api, formValues, statusText } from "./client-api"
-import { ChangePassword, FormFeedback, Logout, safeNext } from "./auth-forms"
+import { FormFeedback } from "./auth-forms"
 import { useAction, useResource } from "./client-hooks"
 import { StayForm } from "./stay-form"
 
-const shortDate = value => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value)) : ""
+export const shortDate = value => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value)) : ""
 const guestLogin = path => "/login?next=" + encodeURIComponent(path)
 export function Status({ value }) {
   const variant = ["PAID", "CONFIRMED", "CHECKED_IN", "ACTIVE", "RECEIVED"].includes(value) ? " good" : ["FAILED", "CANCELLED", "EXPIRED", "REQUIRES_REVIEW", "REFUND_PENDING"].includes(value) ? " warn" : ""
@@ -48,7 +48,7 @@ export function Availability({ selection }) {
           const amount = category.rooms.length
           return <article className="record" key={category.type}>
           <div className="available-room">
-          <div className="photo"><Image src={cheapest?.images[0] || category.image} alt={category.title} fill sizes="(max-width: 620px) 100vw, 220px" /></div>
+          <div className="photo"><HotelImage src={cheapest?.images[0] || category.image} alt={category.title} fill sizes="(max-width: 620px) 100vw, 220px" /></div>
           <div>
           <div className="toolbar"><h3>{category.title}</h3>{cheapest && <span className="rate">From <strong>{currency(cheapest.priceInPaise)}</strong> / night</span>}</div>
           <p role="status">{amount} {amount === 1 ? "room" : "rooms"} available for your dates</p>
@@ -191,36 +191,6 @@ export function BookingRecord({ booking, controls = true }) {
     {controls && <div className="actions"><Link className="text-link" href={"/booking/" + booking._id}>View Booking <ArrowRight size={16} /></Link></div>}
   </article>
 }
-export function GuestDashboard({ next }) {
-  const [page, setPage] = useState(1)
-  const account = useResource("/api/auth/guest/me")
-  const list = useResource(account.value ? "/api/bookings?page=" + page : null)
-  if (account.loading) return <div className="skeleton" role="status" aria-label="Loading your account" />
-  if (account.error?.status === 401) return <Link className="button dark" href={guestLogin("/profile")}>Guest Login</Link>
-  if (account.error) return <FormFeedback error={account.error} />
-  if (!account.value) return null
-  const items = list.value?.items || []
-  const upcoming = item => ["CONFIRMED", "PENDING_PAYMENT", "CHECKED_IN"].includes(item.bookingStatus) && new Date(item.checkOutDate) > new Date()
-  return <div className="dashboard-grid">
-    <div className="panel"><div className="toolbar"><h2>My bookings</h2><Link className="button dark" href="/booking">Book a Stay</Link></div>
-      {list.loading && <div className="skeleton" role="status" aria-label="Loading bookings" />}
-      <FormFeedback error={list.error} />
-      {list.value && items.length === 0 && <p className="empty">You have no bookings yet.</p>}
-      {list.value && items.length > 0 && <div className="record-list">
-        {items.some(upcoming) && <><h3>Upcoming stays</h3>{items.filter(upcoming).map(booking => <BookingRecord key={booking._id} booking={booking} />)}</>}
-        {items.some(item => !upcoming(item)) && <><h3>Booking history</h3>{items.filter(item => !upcoming(item)).map(booking => <BookingRecord key={booking._id} booking={booking} />)}</>}
-      </div>}
-      {list.value && <Pagination {...list.value} onPage={setPage} />}
-    </div>
-    <aside className="panel stack"><h2>Profile</h2><Definition rows={[
-      ["Name", account.value.fullName], ["Mobile", account.value.phone]
-    ]} />
-      {safeNext(next) !== "/profile" && <Link className="button dark" href={safeNext(next)}>Continue Booking</Link>}
-      <details><summary>Change password</summary><ChangePassword /></details>
-      <Logout />
-    </aside>
-  </div>
-}
 export function BookingDetails({ id }) {
   const booking = useResource("/api/bookings/" + encodeURIComponent(id))
   const account = useResource("/api/auth/guest/me")
@@ -273,7 +243,7 @@ export function PrintableReceipt({ id }) {
   if (!receipt.value) return <div className="skeleton" role="status" aria-label="Loading document" />
   const { hotelName, title, rows } = receipt.value
   return <article className="panel print-sheet">
-    <div className="receipt-logo"><Image src="/images/logo/crest.jpeg" alt="" width={52} height={52} /><strong>{hotelName}</strong></div>
+    <div className="receipt-logo"><HotelImage src="/images/logo/crest.jpeg" alt="" width={52} height={52} /><strong>{hotelName}</strong></div>
     <h1>{title}</h1><Definition rows={rows} />
     <div className="actions no-print"><button className="button dark" onClick={() => window.print()}><Printer size={17} /> Print</button>
       <a className="button outline" href={"/api/bookings/" + id + "/receipt?format=pdf"} download><Download size={17} /> Download PDF</a></div>

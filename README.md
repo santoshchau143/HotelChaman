@@ -1,50 +1,72 @@
-# The Grand Hotel Chaman
+# The Grand Hotel Chaman – Hotel Booking System
 
-See the [Phase 6 final report](PHASE_6_FINAL_REPORT.md), [Twilio Verify guide](TWILIO_SETUP_GUIDE.md) and [integration checklist](EXTERNAL_INTEGRATION_CHECKLIST.md).
+A responsive full-stack booking website for a hotel in Basti, India. Guests can search rooms, make reservations and manage their stays. Hotel staff use a separate administrator console to manage inventory, payments and guest requests.
 
-Use the authenticated password change form under **Admin Settings** to rotate an existing administrator password. Keep private configuration in the ignored local environment file.
+[Live demonstration](https://grandhotelchaman.netlify.app) · [GitHub repository](https://github.com/santoshchau143/HotelChaman)
 
-A hotel website, guest booking portal and staff console for The Grand Hotel Chaman in Basti. Guests can search room availability, register with a mobile number, reserve with Pay at Counter, view booking history, download confirmations and submit service enquiries. The staff console manages rooms, bookings, guests, payments, enquiries, notifications and hotel settings.
+## Guest features
 
-## Local setup
+- Register or sign in with a mobile number and password. Routine guest activities require no SMS code.
+- Check availability for AC and Non-AC rooms, reserve a stay and select Pay at Counter. The application also integrates with Razorpay Test Mode.
+- View a guest profile, bookings, payment history and owned service enquiries. Download booking confirmations and receipts for paid bookings.
+- Edit your name, change your password, sign out or recover a forgotten password using mobile OTP when SMS is available.
+- Browse the hotel, rooms and services on desktop or mobile using navigation that reflects your sign-in state.
 
-See the [administrator setup report](ADMIN_SETUP_REPORT.md) and [remaining tasks](REMAINING_TASKS.md) for current local and release requirements.
+## Administrator features
 
-Use Node.js 24, npm and MongoDB on port 27017. Copy .env.example to .env.local for a fresh checkout and supply separate randomly generated JWT and OTP secrets. The current workspace already has an ignored local environment file. Use [Environment setup](ENVIRONMENT_SETUP.md) for provider and bootstrap variables.
+The separate [administrator login](https://grandhotelchaman.netlify.app/admin/login) supports email or mobile sign-in. The dashboard provides room and booking management, guest account management, payment recording and reconciliation, service enquiry management, notifications, and hotel and account settings.
 
-```powershell
+## Technology and project structure
+
+JavaScript, Node.js 24.x, Next.js App Router, React, Tailwind CSS, MongoDB and Mongoose. Authentication uses bcrypt and signed JWT cookies. PDFKit generates booking documents. Razorpay and Twilio Verify provide payment and SMS integrations. The test suite uses Node’s test runner and Playwright. The live site is hosted on Netlify.
+
+```text
+src/
+  app/          Pages and API routes
+  components/   Guest and administrator interfaces
+  config/       Hotel configuration and public content
+  lib/          Database, HTTP and validation utilities
+  models/       Mongoose schemas
+  services/     Authentication, bookings, payments and documents
+public/images/  Published hotel photos and logos
+scripts/        Local initialization and verification
+tests/          Unit, integration and Chromium scenarios
+```
+
+## Local installation
+
+Install Node.js 24.x and start a local MongoDB instance.
+
+```bash
+git clone https://github.com/santoshchau143/HotelChaman.git
+cd HotelChaman
 npm ci
-npm run setup:db
-npm run seed:services
+cp .env.example .env.local
+```
+
+In PowerShell, use `Copy-Item .env.example .env.local`. Fill in the local configuration with an isolated database and independent random signing secrets. The conventional local database name is `grand_hotel_chaman`. For an independent Atlas development database, supply its MongoDB URI and a database user scoped to that environment.
+
+| Variables | Purpose |
+| --- | --- |
+| `MONGODB_URI`, `APP_URL`, `JWT_SECRET`, `OTP_SECRET` | Database connection, application origin and independent signing secrets |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PHONE`, `ADMIN_PASSWORD` | Optional first-administrator bootstrap for a fresh database |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Optional Razorpay Test Mode configuration |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Optional mobile SMS recovery through Twilio Verify |
+| `OTP_SMS_PHONE_LIMIT`, `OTP_SMS_IP_LIMIT`, `NEXT_PUBLIC_WHATSAPP_NUMBER` | Optional SMS rate limits and public WhatsApp contact |
+| `TEST_MONGODB_URI` | Optional loopback-only integration test database base |
+| `ATLAS_MONGODB_URI`, `ATLAS_EXPECTED_HOST`, `ATLAS_EXPECTED_USERNAME` | Optional checks for the standalone Atlas utility |
+
+Point initialization at a fresh development database. Initialize collections with `npm run setup:db`. To explore the app with development data, use `npm run seed:services` and `npm run seed:demo`. Set the bootstrap variables and use `npm run setup:admin` if you need the first local administrator.
+
+```bash
 npm run dev
 ```
 
-Open [the local site](http://localhost:3000). To add two labeled development rooms, run `npm run seed:demo`. Add real rooms through the staff console using confirmed hotel inventory. To create the first admin, set the four ADMIN variables and run `npm run setup:admin`. Sign in at `/admin/login` using the registered email or Indian mobile number. The command preserves any existing administrator and uses the bootstrap password only for first creation.
+Open [http://localhost:3000](http://localhost:3000).
 
-The current workspace has 20 provisional rooms, with the legacy demo rooms kept inactive. Use date-based category search to view availability counts. Checkout automatically assigns an eligible physical room at or below the reviewed total. `npm run seed:provisional` is repeatable and preserves edits to these records. Production queries exclude provisional and demo rooms.
+## Testing
 
-See the [hotel configuration checklist](HOTEL_CONFIGURATION_CHECKLIST.md) for the private admin bootstrap and provider settings. The [local readiness report](LOCAL_READINESS_REPORT.md) records current limits.
-
-## Technology and structure
-
-| Path | Contents |
-| --- | --- |
-| `src/app` | Next.js App Router pages and REST route handlers |
-| `src/components` | React components and browser workflows |
-| `src/models` | Mongoose schemas and indexes |
-| `src/services` | Authentication, booking, notifications, Razorpay and admin operations |
-| `src/lib` | Database and request utilities and validation |
-| `src/config` | Hotel image references, room categories and service catalogue |
-| `images` and `public/images` | Original hotel photographs and published copies |
-| `scripts` and `tests` | Initialization and isolated test suites |
-
-The application uses JavaScript, React, Tailwind, Lucide, Mongoose, JWT cookies and bcrypt. Razorpay handles online payments, Twilio Verify v2 handles mobile SMS verification and PDFKit generates booking documents.
-
-**Actual SMS delivery is DEFERRED — PAID PROVIDER REQUIRED.** In the Phase 10 candidate, guests register and sign in with a mobile number and password. Authenticated guests can confirm Pay at Counter bookings without verifying their mobile. OTP is reserved for forgotten-password recovery, which stays unavailable while Verify is unconfigured. Administrators retain email and mobile password sign-in. The room editor accepts nightly amounts in rupees and stores integer paise. [Phase 10 report](PHASE_10_FINAL_REPORT.md)
-
-## Verification and production
-
-```powershell
+```bash
 npm run lint
 npm test
 npx playwright install chromium
@@ -53,21 +75,10 @@ npm run build
 npm run start
 ```
 
-After a successful build, `node --env-file-if-exists=.env.local scripts/smoke-local.js` runs a production-mode check on an isolated local database and port. `node scripts/audit-local.js` inspects the designated local database read-only and reports environment status without values.
+Database tests use isolated loopback databases on port 27017. After building, `node scripts/smoke-local.js` checks the production-mode app with separate local fixtures.
 
-The test suites create uniquely named local test databases on port 27017 and inject fake delivery and payment providers. Existing database contents are preserved. The browser suite starts its own server on port 3101.
+## Deployment and integration status
 
-The combined Phase 10 and Phase 11 candidate limits Razorpay configuration to Test Mode, closes the mobile menu when guests select the hotel logo and dates receipts using the hotel calendar. See the [Phase 11 release report](PHASE_11_FINAL_REPORT.md) for local checks and the separate live-site results.
+The existing Netlify site builds from GitHub’s `main` branch. The committed `netlify.toml` runs `npm run build` and publishes `.next`. Configure the production origin, database connection and signing secrets in Netlify’s environment settings.
 
-Read [the API reference](API_DOCUMENTATION.md), [business rules](BUSINESS_RULES.md), [test report](TEST_REPORT.md) and [deployment guide](NETLIFY_DEPLOYMENT.md) before preparing a production release.
-
-
-
-## MongoDB Atlas and deployment preparation
-
-Local development continues to use the existing MongoDB instance. The Atlas setup guide covers an independent cloud URI and read-only verification before initialization. The Netlify checklist covers Phase 8 after approval. [Atlas setup](MONGODB_ATLAS_SETUP_GUIDE.md) · [Netlify checklist](NETLIFY_DEPLOYMENT_CHECKLIST.md)
-
-
-## Netlify deployment
-
-[Phase 8 readiness](PHASE_8_FINAL_REPORT.md) · [Netlify setup](NETLIFY_SETUP_GUIDE.md). The [portfolio demonstration](https://grandhotelchaman.netlify.app) is live on Netlify Free. See the [Phase 9 verification report](PHASE_9_FINAL_REPORT.md) for tested functionality and remaining limitations. Actual SMS delivery remains **DEFERRED — PAID PROVIDER REQUIRED**.
+The authenticated guest and administrator workflows are exercised locally with isolated accounts. Read-only production checks cover public pages, navigation, images and anonymous access controls. Authenticated production workflow testing is deferred. Live Razorpay is disabled, and SMS delivery is deferred until Twilio Verify is configured with a paid provider.

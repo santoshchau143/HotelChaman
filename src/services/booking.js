@@ -9,6 +9,7 @@ const holdStates = ["ALLOCATING", "PENDING_PAYMENT"]
 const releasable = ["CANCELLED", "EXPIRED", "REQUIRES_REVIEW"]
 export const inventoryScope = () => process.env.NODE_ENV === "production" ? { isDemo: { $ne: true }, isProvisional: { $ne: true } } : {}
 export const bookableRooms = () => ({ ...inventoryScope(), isActive: true, operationalStatus: "ACTIVE" })
+export const hasBookingConfirmation = status => ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT"].includes(status)
 export const bookingHistoryScope = () => ({
   $nor: [{ requestedRoomType: { $exists: true }, bookingStatus: "EXPIRED", allocationAcceptedAt: { $exists: false }, createdNotice: { $ne: true } }]
 })

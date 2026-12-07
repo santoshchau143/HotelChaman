@@ -102,7 +102,8 @@ async function upsertProviderPayment(booking, payment) {
   const insert = {
     bookingId: booking._id, guestId: booking.guestId, provider: "RAZORPAY", method: "RAZORPAY",
     amountInPaise: payment.amount, currency: payment.currency, providerOrderId: payment.order_id,
-    status: payment.status === "failed" ? "FAILED" : "PENDING"
+    status: payment.status === "failed" ? "FAILED" : "PENDING",
+    ...(["upi", "netbanking"].includes(payment.method) ? { channel: payment.method } : {})
   }
   try { await Payment.updateOne(filter, { $setOnInsert: insert }, { upsert: true }) } catch (error) {
     if (error.code !== 11000) throw error
