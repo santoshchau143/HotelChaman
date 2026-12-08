@@ -3,7 +3,7 @@ import { arrivalLabel, bookingArrival, bookingDeparture, departureLabel, TIMING_
 import { StayTimings } from "./stay-timings"
 import { HotelImage } from "./hotel-image"
 import Link from "next/link"
-import { ArrowRight, CreditCard, Download, Printer } from "lucide-react"
+import { ArrowRight, Check, CreditCard, Download, Hotel, Printer } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useState, useRef } from "react"
 import { currency, ROOM_CATEGORIES } from "@/config/hotel"
@@ -69,8 +69,8 @@ function RoomResults({ selection, query }) {
                   <div className="room-options">{category.rooms.map(room => <label className="room-option" key={room._id}>
                     <span className="room-option-heading"><input type="radio" name="roomId" value={room._id} checked={roomId === room._id}
                       onChange={() => setRoomId(room._id)} aria-label={"Room " + room.roomNumber} />
-                      <strong>Room {room.roomNumber}</strong><span className="pill good">Available</span></span>
-                    <span className="photo room-option-photo"><HotelImage src={room.images?.[0] || "/images/rooms/unavailable.svg"} alt={room.images?.[0] ? room.title : "Room photograph unavailable"} fill sizes="(max-width: 620px) 100vw, 360px" /></span>
+                      <strong>Room {room.roomNumber}</strong><span className="pill good">{roomId === room._id ? <><Check size={14} aria-hidden="true" /> Selected</> : "Available"}</span></span>
+                    <span className={"photo room-option-photo" + (!room.images?.[0] || room.images[0].endsWith("/unavailable.svg") ? " photo-placeholder" : "")}><HotelImage src={room.images?.[0] || "/images/rooms/unavailable.svg"} alt={room.images?.[0] && !room.images[0].endsWith("/unavailable.svg") ? room.title : "Room photograph unavailable"} fill sizes="(max-width: 620px) 100vw, 360px" /></span>
                     <span>{category.title} · Up to {room.capacity} {room.capacity === 1 ? "guest" : "guests"}</span>
                     {room.amenities?.length > 0 && <span>{room.amenities.join(" · ")}</span>}
                     <span><strong>{currency(room.priceInPaise)}</strong> / night</span>
@@ -190,20 +190,26 @@ export function Checkout({ selection }) {
   </div>
   return <div className="checkout-grid">
     <div className="panel"><h2>Payment method</h2><p>{account.value.fullName} · {account.value.phone}</p>
-      <form className="stack-form" method="post" onSubmit={checkout}>
-        <label className="payment-choice"><input type="radio" name="method" value="PAY_AT_COUNTER" checked={method === "PAY_AT_COUNTER"} onChange={() => setMethod("PAY_AT_COUNTER")} /><span>Pay at Counter <small>Pay the amount due at the hotel.</small></span></label>
-        <label className="payment-choice"><input type="radio" name="method" value="RAZORPAY" disabled={!settings.value.onlinePaymentsAvailable} checked={method === "RAZORPAY"} onChange={() => setMethod("RAZORPAY")} /><span>Razorpay <small>{settings.value.onlinePaymentsAvailable ? "Payment options appear in Razorpay Checkout." : "Online payments are currently unavailable."}</small></span></label>
+      <form className="stack-form" method="post" onSubmit={checkout} aria-busy={action.pending}>
+        <fieldset className="payment-options">
+          <legend className="sr-only">Choose a payment method</legend>
+          <label className="payment-choice payment-option"><input type="radio" name="method" value="PAY_AT_COUNTER" checked={method === "PAY_AT_COUNTER"} onChange={() => setMethod("PAY_AT_COUNTER")} /><Hotel size={19} aria-hidden="true" /><span>Pay at Counter <small>Pay the amount due at the hotel.</small></span></label>
+          <label className="payment-choice payment-option"><input type="radio" name="method" value="RAZORPAY" disabled={!settings.value.onlinePaymentsAvailable} checked={method === "RAZORPAY"} onChange={() => setMethod("RAZORPAY")} /><CreditCard size={19} aria-hidden="true" /><span>Razorpay <small>{settings.value.onlinePaymentsAvailable ? "Payment options appear in Razorpay Checkout." : "Online payments are currently unavailable."}</small></span></label>
+        </fieldset>
         <p className="field-help">{TIMING_NOTICE} All timings are in IST.</p>
         <p className="field-help"><Link href="/policies" className="text-link">View booking and cancellation policies</Link></p>
         <FormFeedback error={action.error} />
-        {booking ? <Link className="button dark" href={"/booking/" + booking._id}>View Booking</Link> : <button type="submit" className="button dark" disabled={action.pending}>{action.pending ? "Preparing booking…" : method === "RAZORPAY" ? "Continue to Payment" : "Confirm Booking"}</button>}
+        {booking ? <Link className="button dark" href={"/booking/" + booking._id}>View Booking</Link> : <button type="submit" className="button dark" disabled={action.pending} aria-busy={action.pending}>{action.pending ? "Preparing booking…" : method === "RAZORPAY" ? "Continue to Payment" : "Confirm Booking"}</button>}
       </form>
     </div>
-    <aside className="panel"><h2>Stay summary</h2><Definition rows={[
+    <aside className="panel checkout-summary"><h2>Stay summary</h2>
+    <div className={"photo" + (!item.images?.[0] || item.images[0].endsWith("/unavailable.svg") ? " photo-placeholder" : "")}><HotelImage src={item.images?.[0] || "/images/rooms/unavailable.svg"} alt={item.images?.[0] && !item.images[0].endsWith("/unavailable.svg") ? item.title : "Room photograph unavailable"} fill sizes="(max-width: 760px) 100vw, 420px" /></div>
+    <Definition rows={[
       ["Room number", item.roomNumber], ["Room category", category?.title], ["Room", item.title], ["Check-in", arrivalLabel(shortDate(dates.checkInDate))], ["Check-out", departureLabel(shortDate(dates.checkOutDate))],
       ["Guests", dates.numberOfGuests], ["Nights", item.numberOfNights], ["Nightly rate", currency(item.priceInPaise)],
       ["Tax", currency(item.taxInPaise)], ["Total", currency(item.totalAmountInPaise)]
     ]} />
+      <Link className="text-link" href={"/booking?" + searchParams({ ...dates, roomType })}>Change room selection</Link>
       {(item.isProvisional || item.isDemo) && <p><strong>Provisional development inventory</strong></p>}
     </aside>
   </div>
@@ -246,7 +252,7 @@ export function BookingDetails({ id }) {
         await openRazorpay(record, account.value)
         booking.reload()
       })}><CreditCard size={17} /> {action.pending ? "Processing payment…" : "Continue Payment"}</button>}
-      {cancelled && <button className="button outline" onClick={() => setCancel(!cancel)} aria-expanded={cancel}>Cancel Booking</button>}
+      {cancelled && <button className="button destructive" onClick={() => setCancel(!cancel)} aria-expanded={cancel}>Cancel Booking</button>}
     </div>
     {cancel && cancelled && <form className="stack-form" method="post" onSubmit={event => {
       event.preventDefault()
@@ -257,7 +263,7 @@ export function BookingDetails({ id }) {
         booking.reload()
       })
     }}><label>Reason for cancellation<textarea name="reason" minLength={2} maxLength={500} required /></label>
-      <button className="button dark" disabled={action.pending}>Confirm Cancellation</button></form>}
+      <button className="button destructive" disabled={action.pending} aria-busy={action.pending}>Confirm Cancellation</button></form>}
   </div><aside className="panel"><h2>Booking document</h2><div className="form-nav">
     <Link className="button outline" href={receiptPath}>View Printable Document</Link>
     <a className="button dark" href={"/api/bookings/" + id + "/receipt?format=pdf"} download><Download size={17} /> Download PDF</a>
@@ -275,7 +281,8 @@ export function PrintableReceipt({ id, admin = false }) {
     <div className="receipt-logo"><HotelImage src="/images/logo/crest.jpeg" alt="" width={52} height={52} /><strong>{hotelName}</strong></div>
     <h1>{title}</h1><Definition rows={rows} />
     <div className="actions no-print"><button className="button dark" onClick={() => window.print()}><Printer size={17} /> Print</button>
-      <a className="button outline" href={path + "?format=pdf"} download><Download size={17} /> Download PDF</a></div>
+      <a className="button outline" href={path + "?format=pdf"} download><Download size={17} /> Download PDF</a>
+      <Link className="text-link" href={admin ? "/admin/bookings" : "/"}>{admin ? "Back to bookings" : "Back to homepage"}</Link></div>
   </article>
 }
 

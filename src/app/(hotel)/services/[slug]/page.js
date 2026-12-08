@@ -13,9 +13,9 @@ export default async function Service({ params }) {
   if (!service) notFound()
   const photo = service.images[0] || "/images/services/unavailable.svg"
   return <><PageIntro eyebrow="HOTEL SERVICES" title={service.name} text={service.description} />
-    <section className="shell section split section-form">
+    <section className="shell section split section-form service-detail">
       <Photo src={photo} alt={photo.endsWith(".svg") ? "Service photograph unavailable" : service.name + " at The Grand Hotel Chaman"} eager />
-      <div><p>{service.priceInPaise ? currency(service.priceInPaise) : "Contact us for pricing and availability."}</p>
+      <div className="panel"><p className="service-rate">{service.priceInPaise ? currency(service.priceInPaise) : "Contact for Pricing"}</p>
         <div className="actions"><Link className="button dark" href="#enquire">Enquire Now</Link><AddService slug={slug} /><ServiceCartLink /></div>
         <h2 id="enquire">Enquire about {service.name}</h2><p>An enquiry gives the hotel the details it needs to follow up and confirm availability.</p><EnquiryForm slug={slug} name={service.name} /></div>
     </section></>

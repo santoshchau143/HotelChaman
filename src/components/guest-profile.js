@@ -146,7 +146,7 @@ export function GuestProfile({ next }) {
     <div><button className="button outline" type="button" onClick={() => { result.reload(); refresh() }}>Retry</button></div>
   </section>
   if (!value || (guest && guest._id !== value.account._id)) {
-    return <p className="panel" role="status">Loading your profile…</p>
+    return <div className="stack" role="status"><p>Loading your profile…</p><div className="skeleton" aria-hidden="true" /></div>
   }
 
   const { summary, bookings, enquiries } = value

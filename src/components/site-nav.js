@@ -36,15 +36,15 @@ export function SiteNav({ name }) {
   return <header className="site-header" onKeyDown={closeOnEscape}>
     <div className="shell nav-inner">
       <Brand name={name} onClick={close} />
+      <button ref={toggle} className="icon-button menu-toggle" type="button" aria-controls="site-menu" aria-expanded={menu} aria-label={menu ? "Close menu" : "Open menu"} onClick={() => setMenu(open => !open)}>{menu ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
       <nav id="site-menu" aria-label="Main navigation" className={menu ? "site-nav open" : "site-nav"}>
-        {SITE_LINKS.map(([href, label]) => <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined} onClick={close}>{label}</Link>)}
+        {SITE_LINKS.map(([href, label]) => <Link key={href} href={href} aria-current={pathname === href ? "page" : href !== "/" && pathname.startsWith(href + "/") ? "location" : undefined} onClick={close}>{label}</Link>)}
         {guest === null && <div className="nav-login">
           <Link className="guest-link" href="/login" onClick={close}><UserRound size={16} aria-hidden="true" /> Guest Login</Link>
           <Link className="admin-link" href="/admin/login" onClick={close}>Admin Login</Link>
         </div>}
       </nav>
       <div className="nav-actions">
-        <button ref={toggle} className="icon-button menu-toggle" type="button" aria-controls="site-menu" aria-expanded={menu} aria-label={menu ? "Close menu" : "Open menu"} onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>
         <Link className="button gold nav-book" href="/booking" onClick={close}>Book Now</Link>
         {guest && <Link className="profile-control" href="/profile" aria-label="View your profile" aria-current={pathname === "/profile" ? "page" : undefined} onClick={close}>
           <Menu size={15} aria-hidden="true" /><Avatar name={guest.fullName} />

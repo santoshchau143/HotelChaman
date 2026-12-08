@@ -54,7 +54,7 @@ export function AuthForm({ type = "guest", register = false, next }) {
         I accept the hotel policies.</label>
         <Link href="/policies" className="text-link">Read hotel policies</Link></>}
       <FormFeedback error={action.error} />
-      <button className="button dark" type="submit" disabled={action.pending}>{action.pending ? "Please wait…" : register ? "Register" : "Sign In"}</button>
+      <button className="button dark" type="submit" disabled={action.pending} aria-busy={action.pending}>{action.pending ? "Please wait…" : register ? "Register" : "Sign In"}</button>
     </form>
     <div className="form-nav">
       {!register && <Link className="text-link" href={admin ? "/admin/forgot-password" : "/forgot-password"}>Forgot Password?</Link>}
@@ -110,7 +110,7 @@ export function RecoveryForm({ type = "guest" }) {
       {challenge && !grant && !expires && <label>Verification code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required /></label>}
       {grant && <PasswordPair />}
       <FormFeedback error={action.error} message={grant ? null : expires ? "The code has expired. Request another code." : challenge?.message} />
-      {(!challenge || grant || !expires) && <button className="button dark" type="submit" disabled={action.pending}>
+      {(!challenge || grant || !expires) && <button className="button dark" type="submit" disabled={action.pending} aria-busy={action.pending}>
         {action.pending ? "Please wait…" : grant ? "Reset Password" : challenge ? "Verify Code" : "Send SMS Code"}
       </button>}
       {challenge && !grant && <div className="form-nav">

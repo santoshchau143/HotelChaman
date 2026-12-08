@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 450"><rect width="720" height="450" fill="#e9dfcb"/><path d="M295 216h130m-109 0v40m88-40v40m-72-55q28-56 56 0z" fill="none" stroke="#6f5b37" stroke-width="5" stroke-linecap="round"/><text x="360" y="300" text-anchor="middle" fill="#554b39" font-family="sans-serif" font-size="18">Service photograph unavailable</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 450">
+  <rect width="720" height="450" fill="#f0e8d9"/>
+  <rect x="31" y="31" width="658" height="388" rx="12" fill="none" stroke="#c9a45c" stroke-opacity=".6"/>
+  <circle cx="360" cy="181" r="62" fill="#191611"/>
+  <path d="M321 198h78m-68-6a29 29 0 0 1 58 0m-29-29v-7m-13 0h26" fill="none" stroke="#c9a45c" stroke-width="3" stroke-linecap="round"/>
+  <text x="360" y="293" text-anchor="middle" fill="#333333" font-family="Georgia, serif" font-size="27">The Grand Hotel Chaman</text>
+  <text x="360" y="324" text-anchor="middle" fill="#625747" font-family="Arial, sans-serif" font-size="17">Service photograph unavailable</text>
+</svg>

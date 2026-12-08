@@ -14,10 +14,10 @@ export default async function Home() {
       </div>
       <RoomCards categories={categories} />
     </section>
-    <section className="section tint"><div className="shell">
+    <section className="section tint dining-section" aria-label="Dining & Events"><div className="shell">
       <Heading eyebrow="DINING & EVENTS" title="Plan your occasion" text="Enquire about dining, celebrations and meetings at the hotel." />
       <ServicesGrid list={services} />
-      <div className="actions"><Link className="button outline" href="/services">View All Services <ArrowRight size={16} /></Link></div>
+      <div className="services-cta"><Link className="button dark" href="/services">View All Services <ArrowRight className="button-arrow" size={17} aria-hidden="true" /></Link></div>
     </div></section>
     <section className="section shell split">
       <Photo src="/images/hotel/exterior.jpeg" alt="Illuminated outdoor event setup at the hotel" position="center 51%" />

@@ -7,6 +7,6 @@ export const dynamic = "force-dynamic"
 export default async function HotelLayout({ children }) {
   const settings = await publicSettings()
   return <GuestSessionProvider>
-    <SiteNav name={settings.hotelName} /><main id="main">{children}</main><Footer settings={settings} />
+    <SiteNav name={settings.hotelName} /><main id="main" className="hotel-main">{children}</main><Footer settings={settings} />
   </GuestSessionProvider>
 }
