@@ -9,7 +9,7 @@ import { Brand } from "./site-nav"
 
 const modules = [
   ["dashboard", "Dashboard", CircleGauge], ["rooms", "Rooms", BedDouble], ["bookings", "Bookings", CalendarDays],
-  ["guests", "Guests", UsersRound], ["payments", "Payments", CreditCard], ["enquiries", "Enquiries", MessagesSquare],
+  ["guests", "Guests", UsersRound], ["services", "Services", BedDouble], ["payments", "Payments", CreditCard], ["enquiries", "Enquiries", MessagesSquare],
   ["notifications", "Notifications", Bell], ["settings", "Settings", Settings2]
 ]
 function NotificationCount() {

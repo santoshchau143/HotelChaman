@@ -4,7 +4,7 @@ import { hotelToday } from "../../src/lib/validation.js"
 
 const origin = "http://127.0.0.1:3101"
 const profilePath = "/api/auth/guest/profile"
-const artifacts = "artifacts/phase-14"
+const artifacts = process.env.CHAMAN_TEST_ARTIFACTS ? process.env.CHAMAN_TEST_ARTIFACTS + "/profile" : "artifacts/phase-14"
 const password = "ProfileFixture123!"
 const headers = { Origin: origin }
 const future = days => new Date(Date.parse(hotelToday()) + days * 86400000).toISOString().slice(0, 10)

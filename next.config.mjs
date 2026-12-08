@@ -6,7 +6,10 @@ const config = {
   experimental: { agentUpgrade: false },
   serverExternalPackages: ["pdfkit", "twilio"],
   outputFileTracingIncludes: {
+    "/api/admin/bookings/*/receipt": ["./public/images/logo/crest.jpeg", "./src/assets/receipt/*.ttf"],
     "/api/bookings/*/receipt": ["./public/images/logo/crest.jpeg", "./src/assets/receipt/*.ttf"],
+    "/api/admin/services": ["./public/images/**/*"],
+    "/api/admin/services/*": ["./public/images/**/*"],
     "/api/admin/rooms": ["./public/images/**/*"],
     "/api/admin/rooms/*": ["./public/images/**/*"]
   },

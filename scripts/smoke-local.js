@@ -1,26 +1,26 @@
 import assert from "node:assert/strict"
+import { mkdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { spawn } from "node:child_process"
 import { setTimeout } from "node:timers/promises"
 import mongoose from "mongoose"
 import { connectDB } from "../src/lib/db.js"
 import { hotelToday } from "../src/lib/validation.js"
 import { saveRoom } from "../src/services/admin.js"
-import { setupAdmin, setupDatabase, seedDemo, seedProvisionalRooms, seedServices } from "../src/services/setup.js"
+import { setupAdmin, setupDatabase, seedServices } from "../src/services/setup.js"
 import { isolatedTestEnvironment } from "../tests/support/isolated-db.js"
 
 const site = "http://127.0.0.1:3202"
 const smokeAdmin = { ADMIN_NAME: "Smoke Admin", ADMIN_EMAIL: "smoke-admin@example.test",
   ADMIN_PHONE: "9801111222", ADMIN_PASSWORD: "SmokeAdmin123!" }
-const guestFixture = { fullName: "श्रद्धा Zoë Fixture", phone: "9801111224", password: "SmokeGuest123!", confirmPassword: "SmokeGuest123!" }
+const guestFixture = { fullName: "श्रद्धा श्रीवास्तव Zoë Niño Łódź Alexander Sebastian Synthetic Receipt Layout Fixture", phone: "9801111224", password: "SmokeGuest123!", confirmPassword: "SmokeGuest123!" }
 Object.assign(process.env, isolatedTestEnvironment("smoke", site))
 try {
   await connectDB()
   await setupDatabase()
   await setupAdmin(smokeAdmin)
   await seedServices()
-  await seedDemo()
-  await seedProvisionalRooms()
-  await saveRoom({ roomNumber: "SMOKE-101", roomType: "AC", title: "Production smoke fixture",
+  await saveRoom({ roomNumber: "101", roomType: "AC", title: "Production smoke fixture",
     description: "Isolated smoke inventory", priceInPaise: 59900, capacity: 2 })
 } finally {
   await mongoose.disconnect()
@@ -79,8 +79,13 @@ try {
     assert.equal((await recovery.json()).code, "OTP_UNAVAILABLE")
   }
   const day = offset => new Date(Date.parse(hotelToday()) + offset * 86400000).toISOString().slice(0, 10)
-  const bookingData = { roomType: "AC", numberOfGuests: 2, paymentMethod: "PAY_AT_COUNTER",
-    idempotencyKey: "production-smoke-new-booking", checkInDate: day(2), checkOutDate: day(3), maxTotalAmountInPaise: 59900 }
+  const dates = { roomType: "AC", numberOfGuests: 2, checkInDate: day(2), checkOutDate: day(3) }
+  const availability = await fetch(site + "/api/rooms/availability?" + new URLSearchParams(dates))
+  assert.equal(availability.status, 200)
+  const { data: rooms } = await availability.json()
+  assert.deepEqual(rooms.map(room => room.roomNumber), ["101"])
+  const bookingData = { ...dates, roomId: rooms[0]._id, roomNumber: rooms[0].roomNumber, paymentMethod: "PAY_AT_COUNTER",
+    idempotencyKey: "production-smoke-new-booking", expectedTotalAmountInPaise: rooms[0].totalAmountInPaise }
   const guestAuth = await fetch(site + "/api/auth/guest/login", { method: "POST", headers,
     body: JSON.stringify({ identifier: guestFixture.phone, password: guestFixture.password }) })
   assert.equal(guestAuth.status, 200)
@@ -92,6 +97,21 @@ try {
   })
   assert.equal(booked.status, 201)
   const { data: booking } = await booked.json()
+  assert.equal(booking.roomId, rooms[0]._id)
+  assert.equal(booking.roomPriceSnapshot.roomNumber, "101")
+  assert.equal(booking.guestMobile, undefined)
+  const adminHeaders = { ...headers, Cookie: cookie.split(";")[0] }
+  const adminBooking = site + "/api/admin/bookings/" + booking._id
+  const adminDocument = adminBooking + "/receipt"
+  assert.equal((await fetch(adminDocument + "?format=pdf")).status, 401)
+  assert.equal((await fetch(adminDocument + "?format=pdf", { headers: guestHeaders })).status, 401)
+  const adminBookingResponse = await fetch(adminBooking, { headers: adminHeaders })
+  assert.equal(adminBookingResponse.status, 200)
+  assert.equal((await adminBookingResponse.json()).data.guestMobile, "+919801111224")
+  const adminConfirmation = await fetch(adminDocument, { headers: adminHeaders })
+  assert.equal(adminConfirmation.status, 200)
+  assert.match((await adminConfirmation.json()).data.title, /Payment Due/)
+  assert.equal((await fetch(adminDocument + "?document=receipt", { headers: adminHeaders })).status, 404)
   const profilePath = site + "/api/auth/guest/profile"
   const privateProfile = await fetch(profilePath, { headers: guestHeaders })
   assert.equal(privateProfile.status, 200)
@@ -100,6 +120,8 @@ try {
   assert.equal(profile.account._id, registered._id)
   assert.deepEqual(profile.summary, { total: 1, upcoming: 1, completed: 0, cancelled: 0, pendingPayments: 1 })
   assert.equal(profile.bookings.items[0]._id, booking._id)
+  assert.equal(profile.bookings.items[0].roomPriceSnapshot.roomNumber, "101")
+  assert.equal(profile.bookings.items[0].guestMobile, undefined)
   assert.equal(profile.bookings.items[0].payment.paid, 0)
   assert.equal(profile.bookings.items[0].payment.outstanding, 59900)
   assert.deepEqual(profile.enquiries.items, [])
@@ -127,6 +149,28 @@ try {
   const pdf = Buffer.from(await receipt.arrayBuffer())
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-")
   assert.ok(pdf.length > 10000)
+  const adminReceipt = await fetch(adminDocument, { headers: adminHeaders })
+  assert.equal(adminReceipt.status, 200)
+  assert.match(adminReceipt.headers.get("cache-control"), /private, no-store/)
+  const { data: details } = await adminReceipt.json()
+  const rows = Object.fromEntries(details.rows)
+  assert.equal(rows["Registered mobile"], "+919801111224")
+  assert.equal(rows["Receipt number"], "RC-" + booking.bookingReference)
+  assert.equal(rows["Check-in time"], "From 12:00 PM IST")
+  assert.equal(rows["Check-out time"], "By 11:00 AM IST")
+  assert.equal(rows["Amount paid"], "₹599")
+  assert.equal(rows["Outstanding amount"], "₹0")
+  assert.match(details.title, /Paid/)
+  const adminPDF = await fetch(adminDocument + "?format=pdf&document=receipt", { headers: adminHeaders })
+  assert.equal(adminPDF.status, 200)
+  const adminPDFBytes = Buffer.from(await adminPDF.arrayBuffer())
+  assert.equal(adminPDFBytes.subarray(0, 5).toString(), "%PDF-")
+  if (process.env.CHAMAN_TEST_ARTIFACTS) {
+    const destination = join(process.env.CHAMAN_TEST_ARTIFACTS, "pdf")
+    await mkdir(destination, { recursive: true })
+    await writeFile(join(destination, "sanitized-admin-receipt.pdf"), adminPDFBytes)
+    await writeFile(join(destination, "sanitized-guest-confirmation.pdf"), Buffer.from(await confirmed.arrayBuffer()))
+  }
   const signOut = await fetch(site + "/api/auth/guest/logout", { method: "POST", headers: guestHeaders })
   assert.equal(signOut.status, 200)
   assert.match(signOut.headers.get("set-cookie"), /^chaman_guest=;.*Max-Age=0/)

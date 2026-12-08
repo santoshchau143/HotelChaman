@@ -1,8 +1,10 @@
+import { HOTEL_POLICY } from "../config/hotel-policy.js"
+import { isolatedInventory, ROOM_NUMBERS } from "../config/inventory.js"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { Booking, Enquiry, Guest, HotelSettings, Notification, Payment, Room, Service, ROOM_TYPES, ROOM_OPERATION, BOOKING_STATES, PAYMENT_STATES, ENQUIRY_STATES } from "../models/index.js"
 import { bool, calendarDate, check, emailAddress, fields, hotelToday, imagePath, integer, objectId, option, phoneNumber, safeRegex, string } from "../lib/validation.js"
-import { bookableRooms, bookingHistoryScope, expireHolds, inventoryScope, reconcileRoom, refreshBooking, syncCounterPayment } from "./booking.js"
+import { bookableRooms, bookingHistoryScope, expireHolds, inventoryScope, publicBooking, reconcileRoom, refreshBooking, syncCounterPayment } from "./booking.js"
 
 const roomEditable = ["roomNumber", "roomType", "title", "description", "priceInPaise", "capacity", "amenities", "images", "operationalStatus", "isActive"]
 const validators = {
@@ -30,15 +32,20 @@ const validators = {
 export async function saveRoom(input, id) {
   fields(input, roomEditable)
   const changes = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, validators[key](value)]))
+  if (changes.roomNumber !== undefined && !isolatedInventory()) {
+    check(ROOM_NUMBERS.includes(changes.roomNumber), "Choose an approved room number from 101 to 116.")
+    check(!await Room.exists({ roomNumber: { $in: [changes.roomNumber] }, ...(id ? { _id: { $ne: objectId(id) } } : {}) }), "This room number is already in use.", 409)
+    check(!await Room.collection.findOne({ roomNumber: Number(changes.roomNumber), ...(id ? { _id: { $ne: Room.schema.path("_id").cast(id) } } : {}) }), "This room number is already in use.", 409)
+  }
   if (!id) {
     check(roomEditable.slice(0, 6).every(key => Object.hasOwn(changes, key)), "Enter the required room details.")
     return Room.create(changes)
   }
-  const room = await Room.findById(objectId(id)).lean()
+  const room = await Room.findOne({ ...inventoryScope(), _id: objectId(id) }).lean()
   check(room, "Room not found.", 404)
   await reconcileRoom(room)
   const today = calendarDate(hotelToday())
-  const gate = { _id: room._id }
+  const gate = { ...inventoryScope(), _id: room._id }
   if (changes.isActive === false || (changes.operationalStatus && changes.operationalStatus !== "ACTIVE") || (changes.roomType && changes.roomType !== room.roomType)) {
     gate.allocations = { $not: { $elemMatch: { checkOutDate: { $gt: today } } } }
   } else if (changes.capacity !== undefined) {
@@ -57,18 +64,37 @@ async function paginated(model, filter, params, projection = "", populate = null
   const [items, total] = await Promise.all([query.lean(), model.countDocuments(filter)])
   return { items, total, page, limit }
 }
+export async function adminBookingRecords(bookings) {
+  if (!bookings.length) return []
+  const snapshots = await Booking.find({ _id: { $in: bookings.map(booking => booking._id) } }, "_id guestMobile").lean()
+  const saved = new Map(snapshots.map(booking => [String(booking._id), booking.guestMobile]))
+  const missing = bookings.filter(booking => !saved.get(String(booking._id)))
+  const guests = missing.length ? await Guest.find({ _id: { $in: missing.map(booking => booking.guestId) } }, "_id phone").lean() : []
+  const registered = new Map(guests.map(guest => [String(guest._id), guest.phone]))
+  return bookings.map(booking => {
+    const mobile = saved.get(String(booking._id)) || registered.get(String(booking.guestId))
+    return { ...publicBooking(booking), guestMobile: /^\+91[6-9]\d{9}$/.test(mobile) ? mobile : null }
+  })
+}
+
 const search = params => params.search ? safeRegex(string(params.search, "search", 1, 100)) : null
 
-export async function adminList(entity, params) {
+export async function adminList(entity, params, { privateSearch = false } = {}) {
   const base = ["page", "limit", "search"]
   const filter = {}
   const pattern = search(params)
   if (entity === "rooms") {
-    fields(params, [...base, "roomType", "status"])
+    fields(params, [...base, "roomType", "status", "archived"])
+    Object.assign(filter, params.archived === "true" ? { archivedAt: { $type: "date" } } : inventoryScope())
     if (params.roomType) filter.roomType = option(params.roomType, ROOM_TYPES, "room category")
     if (params.status) filter.operationalStatus = option(params.status, ROOM_OPERATION, "status")
     if (pattern) filter.$or = [{ roomNumber: pattern }, { title: pattern }]
     return paginated(Room, filter, params, "-allocations")
+  }
+  if (entity === "services") {
+    fields(params, base)
+    if (pattern) filter.$or = [{ name: pattern }, { slug: pattern }]
+    return paginated(Service, filter, params)
   }
   if (entity === "guests") {
     fields(params, base)
@@ -78,7 +104,14 @@ export async function adminList(entity, params) {
   if (entity === "bookings") {
     fields(params, [...base, "status", "paymentStatus", "date", "guestId", "roomId", "roomType"])
     await expireHolds(params.roomId ? objectId(params.roomId) : undefined)
-    if (pattern) filter.$or = [{ bookingReference: pattern }, { guestName: pattern }]
+    if (pattern) {
+      filter.$or = [{ bookingReference: pattern }, { guestName: pattern }, { "roomPriceSnapshot.roomNumber": pattern }]
+      if (privateSearch && /^(?:(?:\+?91|0)[\s()-]*)?(?:[6-9][\s()-]*)(?:\d[\s()-]*){9}$/.test(params.search.trim())) {
+        const mobile = phoneNumber(params.search)
+        const guests = await Guest.distinct("_id", { phone: mobile })
+        filter.$or.push({ guestMobile: mobile }, { guestMobile: null, guestId: { $in: guests } })
+      }
+    }
     if (params.status) filter.bookingStatus = option(params.status, BOOKING_STATES, "booking status")
     if (params.paymentStatus) filter.paymentStatus = option(params.paymentStatus, PAYMENT_STATES, "payment status")
     if (params.date) {
@@ -99,8 +132,8 @@ export async function adminList(entity, params) {
     }
     Object.assign(filter, bookingHistoryScope())
     const result = await paginated(Booking, filter, params, "-idempotencyKey -requestFingerprint -orderLeaseToken")
-    await Promise.all(result.items.map(refreshBooking))
-    return result
+    const records = await Promise.all(result.items.map(refreshBooking))
+    return { ...result, items: await adminBookingRecords(records) }
   }
   if (entity === "payments") {
     fields(params, [...base, "status", "provider", "refundStatus"])
@@ -117,10 +150,11 @@ export async function adminList(entity, params) {
     }).sort({ updatedAt: -1 }).limit(50).lean()
     await Promise.all(unsettled.map(syncCounterPayment))
     return paginated(Payment, filter, params, "", { path: "bookingId",
-      select: "bookingReference guestName bookingStatus paymentStatus requestedRoomType roomPriceSnapshot.roomType roomPriceSnapshot.title" })
+      select: "bookingReference guestName bookingStatus paymentStatus requestedRoomType roomPriceSnapshot.roomType roomPriceSnapshot.title roomPriceSnapshot.roomNumber" })
   }
   if (entity === "enquiries") {
-    fields(params, [...base, "status", "serviceId"])
+    fields(params, [...base, "status", "serviceId", "id"])
+    if (params.id) filter._id = objectId(params.id)
     if (pattern) filter.$or = [{ enquiryReference: pattern }, { fullName: pattern }, { phone: pattern }]
     if (params.serviceId) filter.serviceId = objectId(params.serviceId)
     if (params.status) filter.status = option(params.status, ENQUIRY_STATES, "enquiry status")
@@ -132,7 +166,11 @@ export async function adminList(entity, params) {
       paginated(Notification, {}, params),
       Notification.countDocuments({ readAt: null })
     ])
-    return { ...list, unread }
+    const ids = list.items.filter(item => item.type === "NEW_ENQUIRY").map(item => item.relatedEntityId)
+    const enquiries = await Enquiry.find({ _id: { $in: ids } }, "fullName phone eventDate serviceId")
+      .populate("serviceId", "name").lean()
+    const byId = new Map(enquiries.map(item => [String(item._id), item]))
+    return { ...list, items: list.items.map(item => ({ ...item, enquiry: byId.get(String(item.relatedEntityId)) })), unread }
   }
   check(false, "Management section not found.", 404)
 }
@@ -169,8 +207,9 @@ export async function readNotification(id) {
 export async function hotelSettings(publicOnly = false) {
   const record = await HotelSettings.findOne({ singleton: "hotel" }).select("-singleton -_id -__v").lean()
   if (!publicOnly || !record) return record
-  const { hotelName, address, contactNumber, contactEmail, whatsappNumber, directionsUrl, checkInTime, checkOutTime, bookingPolicy, cancellationPolicy, privacyPolicy, allowGuestCancellation, cancellationLeadHours, taxBasisPoints } = record
-  return { hotelName, address, contactNumber, contactEmail, whatsappNumber, directionsUrl, checkInTime, checkOutTime,
+  const { hotelName, address, contactNumber, contactEmail, whatsappNumber, directionsUrl, bookingPolicy, cancellationPolicy, privacyPolicy, allowGuestCancellation, cancellationLeadHours, taxBasisPoints } = record
+  return { hotelName, address, contactNumber, contactEmail, whatsappNumber, directionsUrl,
+    checkInTime: HOTEL_POLICY.checkInTime, checkOutTime: HOTEL_POLICY.checkOutTime,
     bookingPolicy, cancellationPolicy, privacyPolicy, allowGuestCancellation, cancellationLeadHours, taxBasisPoints }
 }
 
@@ -204,9 +243,8 @@ export async function dashboard(input) {
   const candidates = await Room.find(bookableRooms()).lean()
   await Promise.all(candidates.map(reconcileRoom))
   const confirmed = { bookingStatus: "CONFIRMED" }
-  const [totalRooms, activeRooms, maintenanceRooms, availableRooms, totalBookings, confirmedBookings, checkIns, checkOuts, cancelledBookings, guests, counterDue, enquiries, revenue, recent] = await Promise.all([
+  const [totalRooms, maintenanceRooms, availableRooms, totalBookings, confirmedBookings, checkIns, checkOuts, cancelledBookings, guests, counterDue, enquiries, revenue, recent] = await Promise.all([
     Room.countDocuments(inventoryScope()),
-    Room.countDocuments(bookableRooms()),
     Room.countDocuments({ ...inventoryScope(), operationalStatus: "MAINTENANCE" }),
     Room.countDocuments({ ...bookableRooms(), allocations: { $not: { $elemMatch: { checkInDate: { $lt: end }, checkOutDate: { $gt: date } } } } }),
     Booking.countDocuments({ ...bookingHistoryScope(), bookingStatus: { $ne: "ALLOCATING" } }),
@@ -223,11 +261,42 @@ export async function dashboard(input) {
     ]),
     Notification.find().sort({ createdAt: -1 }).limit(8).lean()
   ])
+  const [acRooms, nonAcRooms, listedActiveRooms, archivedRooms, bookedRooms] = await Promise.all([
+    Room.countDocuments({ ...inventoryScope(), roomType: "AC" }),
+    Room.countDocuments({ ...inventoryScope(), roomType: "NON_AC" }),
+    Room.countDocuments({ ...inventoryScope(), isActive: true }),
+    Room.countDocuments({ archivedAt: { $type: "date" } }),
+    Room.countDocuments({ ...inventoryScope(), allocations: { $elemMatch: { checkInDate: { $lt: end }, checkOutDate: { $gt: date } } } })
+  ])
   const revenueInPaise = revenue.reduce((total, bucket) => total + (bucket[0]?.total ?? 0), 0)
-  return { date, totalRooms, activeRooms, maintenanceRooms, availableRooms, totalBookings, confirmedBookings, checkIns, checkOuts, cancelledBookings, guests, counterDue, enquiries, revenueInPaise, recent }
+  return { date, totalRooms, acRooms, nonAcRooms, inactiveRooms: totalRooms - listedActiveRooms, archivedRooms, bookedRooms, activeRooms: listedActiveRooms, maintenanceRooms, availableRooms, totalBookings, confirmedBookings, checkIns, checkOuts, cancelledBookings, guests, counterDue, enquiries, revenueInPaise, recent }
 }
 
 export async function adminServiceOptions() {
   return Service.find({ isActive: true }).sort({ displayOrder: 1 }).select("name slug").lean()
 }
 
+
+export async function saveService(input, id) {
+  fields(input, ["slug", "name", "description", "images", "priceInPaise", "isActive", "displayOrder"])
+  const changes = {}
+  if (input.slug !== undefined) {
+    const slug = string(input.slug, "service slug", 1, 80)
+    check(!id && slug !== "cart" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug), "Choose a unique service slug.")
+    changes.slug = slug
+  }
+  if (input.name !== undefined) changes.name = string(input.name, "service name", 2, 100)
+  if (input.description !== undefined) changes.description = string(input.description, "description", 2, 3000)
+  if (input.images !== undefined) changes.images = validators.images(input.images)
+  if (input.isActive !== undefined) changes.isActive = validators.isActive(input.isActive)
+  if (input.displayOrder !== undefined) changes.displayOrder = integer(input.displayOrder, "display order", 0, 100000)
+  if (input.priceInPaise !== undefined && input.priceInPaise !== null) changes.priceInPaise = validators.priceInPaise(input.priceInPaise)
+  if (!id) {
+    check(changes.slug && changes.name && changes.description, "Enter the service slug, name and description.")
+    return Service.create({ isActive: false, displayOrder: 0, ...changes })
+  }
+  const saved = await Service.findByIdAndUpdate(objectId(id), { $set: changes,
+    ...(input.priceInPaise === null ? { $unset: { priceInPaise: 1 } } : {}) }, { returnDocument: "after", runValidators: true }).lean()
+  check(saved, "Service not found.", 404)
+  return saved
+}

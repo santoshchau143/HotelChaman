@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { randomUUID } from "node:crypto"
 import { mkdir } from "node:fs/promises"
 import { hotelToday } from "../../src/lib/validation.js"
 import { testCode } from "../support/mock-verify.js"
@@ -51,8 +52,21 @@ async function availability(page, start) {
   await expect(page.getByRole("heading", { name: "Available rooms" })).toBeVisible()
   await expect(page.getByText("10 rooms available for your dates")).toBeVisible()
   if (start === 4) await capture(page, "availability")
-  await page.getByRole("link", { name: "Select Room" }).first().click()
+  await page.getByRole("button", { name: "Select Room" }).first().click()
+  const checkout = page.getByRole("button", { name: "Continue to Checkout" })
+  await expect(checkout).toBeDisabled()
+  const room = page.getByRole("radio", { name: /^Room / }).first()
+  const roomId = await room.getAttribute("value")
+  await room.check()
+  if (start === 4) {
+    await room.evaluate(input => input.scrollIntoView({ block: "center" }))
+    await capture(page, "ac-room-selection")
+  }
+  await expect(checkout).toBeEnabled()
+  await checkout.click()
   await page.waitForURL("**/checkout?*")
+  expect(new URL(page.url()).searchParams.get("roomId")).toBe(roomId)
+  return roomId
 }
 const nav = (page, label) => page.getByRole("navigation", { name: "Admin navigation" }).getByRole("link", { name: label })
 
@@ -62,6 +76,12 @@ async function checkLayouts(page, label) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), label + " at " + width).toBeLessThanOrEqual(width)
   }
 }
+async function revealImages(page, selector) {
+  const scrollPosition = await page.evaluate(() => window.scrollY)
+  for (const image of await page.locator(selector).all()) await image.scrollIntoViewIfNeeded()
+  await page.evaluate(scrollY => window.scrollTo({ top: scrollY, behavior: "instant" }), scrollPosition)
+}
+
 function observeBrowser(page) {
   const errors = []
   page.on("pageerror", error => errors.push(error.message))
@@ -102,7 +122,7 @@ test("public content, navigation, image loading and nine responsive widths", asy
   await page.getByRole("button", { name: "Open menu" }).click()
   await menu.getByRole("link", { name: "Gallery" }).click()
   await expect(page.getByRole("heading", { name: "The hotel in pictures" })).toBeVisible()
-  await page.locator("main img").evaluateAll(images => images.forEach(image => { image.loading = "eager" }))
+  await revealImages(page, "main img")
   await expect.poll(() => page.locator("main img").evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0 && image.alt))).toBe(true)
   await page.getByRole("button", { name: "Open menu" }).click()
   await page.locator("header .brand").click()
@@ -123,7 +143,7 @@ test("public content, navigation, image loading and nine responsive widths", asy
     expect(response.status()).toBe(200)
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
     await checkLayouts(page, url)
-    await page.locator("img").evaluateAll(images => images.forEach(image => { image.loading = "eager" }))
+    await revealImages(page, "img")
     await expect.poll(() => page.locator("img").evaluateAll(images =>
       images.every(image => image.complete && image.naturalWidth > 0 && image.hasAttribute("alt"))
     ), { message: "Images on " + url }).toBe(true)
@@ -133,9 +153,10 @@ test("public content, navigation, image loading and nine responsive widths", asy
 })
 
 test("unverified guest registration, counter checkout, owner receipt, login/logout and safe recovery", async ({ page, browser }) => {
-  await availability(page, 4)
+  const selectedRoomId = await availability(page, 4)
   await expect(page.getByRole("heading", { name: "Sign in to book" })).toBeVisible()
   await register(page)
+  expect(new URL(page.url()).searchParams.get("roomId")).toBe(selectedRoomId)
   await expect(page.getByRole("heading", { name: "Stay summary" })).toBeVisible()
   await checkLayouts(page, "Guest checkout")
   await capture(page, "checkout")
@@ -148,7 +169,11 @@ test("unverified guest registration, counter checkout, owner receipt, login/logo
   await capture(page, "booking-confirmation")
   const path = new URL(page.url()).pathname
   const id = path.split("/").at(-1)
-  await expect(page.getByText("Assigned room", { exact: true })).toBeVisible()
+  await expect(page.getByText("Room number", { exact: true })).toBeVisible()
+  const { data: booked } = await (await page.request.get("/api/bookings/" + id)).json()
+  expect(booked.roomId).toBe(selectedRoomId)
+  expect(booked.guestMobile).toBeUndefined()
+  expect((await page.request.get("/api/admin/bookings/" + id + "/receipt?format=pdf")).status()).toBe(401)
   const liveAvailability = await page.request.get("/api/rooms/availability?" + new URLSearchParams({
     checkInDate: future(4), checkOutDate: future(5), numberOfGuests: "2", roomType: "AC"
   }))
@@ -213,11 +238,14 @@ test("service enquiry, admin email and phone login, management, counter payment 
   expect(created.status()).toBe(201)
   const record = (await created.json()).data
   await page.goto("/services/conference-hall")
-  await page.getByLabel("Full name").fill("Event Browser Guest")
-  await page.getByLabel("Mobile number").fill("9801111124")
+  await expect(page.getByLabel("Full name")).toHaveValue("Admin Workflow Guest")
+  await expect(page.getByLabel("Mobile number")).toHaveValue("+919801111199")
   await page.getByLabel("Event date").fill(future(12))
   await page.getByLabel("Number of guests").fill("20")
   await page.getByLabel("Message").fill("Meeting space for a full day.")
+  await page.getByLabel("Event time (IST)").fill("19:30")
+  await page.getByRole("button", { name: "Review Enquiry" }).click()
+  await expect(page.getByRole("heading", { name: "Review enquiry" })).toBeVisible()
   await page.getByRole("button", { name: "Send Enquiry" }).click()
   await expect(page.getByText("Enquiry received")).toBeVisible()
   await adminLogin(page, "browser-admin@example.test")
@@ -260,6 +288,11 @@ test("service enquiry, admin email and phone login, management, counter payment 
   await page.getByLabel("Search").fill(record.bookingReference)
   await page.getByLabel("Room category").selectOption("AC")
   await page.getByRole("button", { name: "Apply Filters" }).click()
+  await expect(page.getByText("Registered mobile · +919801111199", { exact: true })).toBeVisible()
+  await page.getByLabel("Search").fill("9801111199")
+  await page.getByRole("button", { name: "Apply Filters" }).click()
+  await expect(page.getByText(record.bookingReference, { exact: false })).toBeVisible()
+  await expect(page.getByText("Registered mobile · +919801111199", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Record Counter Payment" }).first().click()
   await page.getByRole("button", { name: "Confirm", exact: true }).click()
   await expect(page.locator(".pill").filter({ hasText: /^Paid$/ })).toBeVisible()
@@ -267,6 +300,16 @@ test("service enquiry, admin email and phone login, management, counter payment 
   await capture(page, "admin-bookings")
   await page.getByRole("link", { name: "View Receipt" }).first().click()
   await expect(page.getByRole("heading", { name: "Payment Receipt — Paid" })).toBeVisible({ timeout: 40000 })
+  await expect(page.getByText("Registered mobile", { exact: true })).toBeVisible()
+  await expect(page.getByText("+919801111199", { exact: true })).toBeVisible()
+  await expect(page.getByText("Receipt number", { exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible()
+  await capture(page, "admin-receipt-preview")
+  await page.emulateMedia({ media: "print" })
+  await expect(page.getByRole("navigation", { name: "Admin navigation" })).toBeHidden()
+  await expect(page.getByText("+919801111199", { exact: true })).toBeVisible()
+  await capture(page, "admin-receipt-print")
+  await page.emulateMedia({ media: null })
   await savePDF(page, "payment-receipt")
   await page.goto("/admin/bookings")
   await nav(page, "Payments").click()
@@ -285,17 +328,20 @@ test("service enquiry, admin email and phone login, management, counter payment 
   await capture(page, "admin-enquiries")
   await nav(page, "Notifications").click()
   await expect(page.getByText("New service enquiry", { exact: true }).first()).toBeVisible()
+  await capture(page, "admin-notifications")
   await page.getByRole("button", { name: "Mark as Read" }).first().click()
   await expect(page.getByText("Read", { exact: true }).first()).toBeVisible()
   await checkLayouts(page, "Admin notifications")
   await nav(page, "Settings").click()
   await expect(page.getByLabel("Hotel name")).toHaveValue("The Grand Hotel Chaman")
   await checkLayouts(page, "Admin settings")
-  await page.getByLabel("Check-in time").fill("13:30")
+  await expect(page.getByLabel("Check-in time")).toHaveValue("12:00")
+  await expect(page.getByLabel("Check-out time")).toHaveValue("11:00")
   await page.getByRole("button", { name: "Save Settings" }).click()
   await expect(page.getByText("Settings saved.")).toBeVisible()
   const publicSettings = await (await page.request.get("/api/settings")).json()
-  expect(publicSettings.data.checkInTime).toBe("13:30")
+  expect(publicSettings.data.checkInTime).toBe("12:00")
+  expect(publicSettings.data.checkOutTime).toBe("11:00")
   await page.getByRole("button", { name: "Sign Out" }).click()
   await expect(page).toHaveURL("/admin/login")
   await adminLogin(page, "9801111111")
@@ -414,13 +460,14 @@ test("mocked Razorpay checkout resumes after dismissal and failure and verifies 
     roomPriceSnapshot: { title: "AC Room", priceInPaise: 59900 }
   }
   const pendingBooking = { ...mockBooking, bookingStatus: "PENDING_PAYMENT", paymentStatus: "PENDING" }
+  let selectedRoomId
   let orderRequests = 0
   let verificationRequests = 0
   await page.route("**/api/settings", route => route.fulfill({ json: { data: { onlinePaymentsAvailable: true } } }))
   await page.route("**/api/bookings", async route => {
     expect(route.request().postDataJSON().paymentMethod).toBe("RAZORPAY")
     expect(route.request().postDataJSON().roomType).toBe("AC")
-    expect(route.request().postDataJSON().roomId).toBeUndefined()
+    expect(route.request().postDataJSON().roomId).toBe(selectedRoomId)
     await route.fulfill({ status: 201, json: { data: pendingBooking } })
   })
   await page.route("**/api/payments/create-order", async route => {
@@ -442,7 +489,7 @@ test("mocked Razorpay checkout resumes after dismissal and failure and verifies 
     await route.fulfill({ json: { data: mockBooking } })
   })
   await page.route("**/api/bookings/" + id, route => route.fulfill({ json: { data: verificationRequests ? mockBooking : pendingBooking } }))
-  await availability(page, 8)
+  selectedRoomId = await availability(page, 8)
   await expect(page.locator('input[value="RAZORPAY"]')).toBeEnabled()
   await page.locator('input[value="RAZORPAY"]').check()
   await page.getByRole("button", { name: "Continue to Payment" }).click()
@@ -520,4 +567,109 @@ test("administrator settings use password changes and expose OTP only in forgott
   await expect(page.getByLabel("Registered mobile number")).toBeVisible()
   await expect(page.getByRole("button", { name: "Send SMS Code" })).toBeVisible()
   await expect(page.getByRole("combobox")).toHaveCount(0)
+})
+
+test("non-AC room selection is responsive, survives login and recovers from lost availability", async ({ page, browser }) => {
+  const headers = { Origin: origin }
+  const guest = { fullName: "Selection Browser Fixture", phone: "9801111288", password, confirmPassword: password }
+  expect((await page.request.post("/api/auth/guest/register", { headers, data: guest })).status()).toBe(201)
+  await page.context().clearCookies()
+  const stay = { checkInDate: future(151), checkOutDate: future(152), numberOfGuests: 2, roomType: "NON_AC" }
+  const query = new URLSearchParams(stay)
+  const { data: rooms } = await (await page.request.get("/api/rooms/availability?" + query)).json()
+  expect(rooms.length).toBeGreaterThan(1)
+  const chosen = rooms[1]
+  await page.goto("/booking?" + query)
+  await page.getByRole("button", { name: "Select Room" }).click()
+  const radio = page.getByRole("radio", { name: "Room " + chosen.roomNumber, exact: true })
+  const checkout = page.getByRole("button", { name: "Continue to Checkout" })
+  await expect(checkout).toBeDisabled()
+  await radio.focus()
+  await expect(radio).toBeFocused()
+  await radio.press("Space")
+  await expect(radio).toBeChecked()
+  await expect(checkout).toBeEnabled()
+  for (const width of [320, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 940 })
+    await expect(radio).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "Room selector at " + width).toBeLessThanOrEqual(width)
+    if (width === 390 || width === 1440) {
+      await radio.evaluate(input => input.scrollIntoView({ block: "center" }))
+      await capture(page, "room-selection-" + width, width)
+    }
+  }
+  await checkout.click()
+  await page.waitForURL("**/checkout?*")
+  await page.getByRole("main").getByRole("link", { name: "Guest Login" }).click()
+  await page.locator('input[name="identifier"]').fill(guest.phone)
+  await page.locator('input[name="password"]').fill(password)
+  await page.getByRole("button", { name: "Sign In", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Stay summary" })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get("roomId")).toBe(chosen._id)
+  expect(new URL(page.url()).searchParams.get("roomNumber")).toBe(chosen.roomNumber)
+  await expect(page.getByRole("main").getByText(chosen.roomNumber, { exact: true })).toBeVisible()
+  const competitor = await browser.newContext({ baseURL: origin })
+  try {
+    expect((await competitor.request.post("/api/auth/guest/register", { headers, data: { ...guest, phone: "9801111289" } })).status()).toBe(201)
+    const selection = { ...stay, roomId: chosen._id, roomNumber: chosen.roomNumber, paymentMethod: "PAY_AT_COUNTER", idempotencyKey: randomUUID() }
+    const response = await competitor.request.post("/api/bookings", { headers, data: { ...selection, expectedTotalAmountInPaise: 1 } })
+    expect(response.status()).toBe(409)
+    expect((await response.json()).code).toBe("PRICE_CHANGED")
+    const booked = await competitor.request.post("/api/bookings", { headers, data: { ...selection, expectedTotalAmountInPaise: chosen.totalAmountInPaise } })
+    expect(booked.status()).toBe(201)
+    expect((await booked.json()).data.roomId).toBe(chosen._id)
+  } finally { await competitor.close() }
+  await page.getByRole("button", { name: "Confirm Booking" }).click()
+  await expect(page.getByRole("heading", { name: "Room unavailable" })).toBeVisible()
+  await expect(page.getByText("Select an available room number for your stay.")).toBeVisible()
+  await page.getByRole("link", { name: "Search Rooms" }).click()
+  await page.getByRole("button", { name: "Select Room" }).click()
+  await expect(page.getByRole("radio", { name: "Room " + chosen.roomNumber, exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Continue to Checkout" })).toBeDisabled()
+  const history = await (await page.request.get("/api/bookings")).json()
+  expect(history.data.total).toBe(0)
+})
+
+test("service cart persists across login, event time reaches the guest profile and admins can deactivate services", async ({ page }) => {
+  const guest = { fullName: "Service Cart Fixture", phone: "9801111319", password, confirmPassword: password }
+  expect((await page.request.post("/api/auth/guest/register", { headers: { Origin: origin }, data: guest })).status()).toBe(201)
+  await page.context().clearCookies()
+  await page.goto("/services")
+  for (const width of [320, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 940 })
+    await expect(page.getByRole("heading", { name: "Restaurant" })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Restaurant" }) }).getByRole("button", { name: "Add to Service Cart" }).click()
+  await page.getByRole("link", { name: "Service Cart (1)" }).click()
+  await page.getByLabel("Event date").fill(future(12))
+  await page.getByLabel("Event time (IST)").fill("20:15")
+  await page.getByLabel("Number of guests").fill("12")
+  await page.getByLabel("Message").fill("Synthetic restaurant enquiry from the separate service cart.")
+  await capture(page, "service-cart")
+  await page.getByRole("link", { name: "Sign In to Save to Your Profile" }).click()
+  await page.locator('input[name="identifier"]').fill(guest.phone)
+  await page.locator('input[name="password"]').fill(password)
+  await page.getByRole("button", { name: "Sign In", exact: true }).click()
+  await expect(page).toHaveURL(origin + "/services/cart")
+  await expect(page.getByLabel("Event time (IST)")).toHaveValue("20:15")
+  await expect(page.getByLabel("Mobile number")).toHaveValue("+919801111319")
+  await page.getByRole("button", { name: "Review Enquiry" }).click()
+  await capture(page, "service-enquiry-review")
+  await page.getByRole("button", { name: "Send Enquiry" }).click()
+  await expect(page.getByText("Enquiry received")).toBeVisible()
+  const profile = await (await page.request.get("/api/auth/guest/profile")).json()
+  expect(profile.data.enquiries.items).toEqual([expect.objectContaining({ eventTime: "20:15", numberOfGuests: 12 })])
+  expect(profile.data.bookings.items).toEqual([])
+  expect((await page.request.get("/api/admin/services")).status()).toBe(401)
+  await adminLogin(page, "browser-admin@example.test")
+  await nav(page, "Services").click()
+  const service = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Restaurant" }) })
+  await expect(service.getByText("Active", { exact: true })).toBeVisible()
+  await capture(page, "admin-services")
+  await service.getByRole("button", { name: "Edit Service" }).click()
+  await service.getByLabel("Active listing").uncheck()
+  await service.getByRole("button", { name: "Save Service" }).click()
+  await expect(service.getByText("Inactive", { exact: true })).toBeVisible()
+  expect((await (await page.request.get("/api/services")).json()).data.some(entry => entry.slug === "restaurant")).toBe(false)
 })

@@ -76,7 +76,8 @@ export function BookingControls({ item, changed, paymentOnly = false }) {
   }
   return <><div className="actions">
     {buttons.map(([key, label]) => <button type="button" className="button outline" key={key} onClick={() => setMode(key)} aria-expanded={mode === key}>{label}</button>)}
-    <Link href={"/booking/" + item._id + "/receipt"} className="text-link">View Receipt</Link>
+    <Link href={"/admin/bookings/" + item._id + "/receipt"} className="text-link">{item.paymentStatus === "PAID" ? "View Receipt" : "View Booking Document"}</Link>
+    <a href={adminApi + "bookings/" + item._id + "/receipt?format=pdf"} className="text-link" download>Download PDF</a>
   </div>
   {mode && <form className="stack-form" method="post" onSubmit={submit}>
     {mode === "CANCELLED" ? <label>Cancellation reason<textarea name="reason" required minLength={2} maxLength={500} /></label> : <p>{
@@ -106,9 +107,11 @@ export function EnquiryItem({ item, changed }) {
   const action = useAction()
   return <article className="record"><div className="toolbar"><h3>{item.serviceId?.name || "Service enquiry"}</h3><Status value={item.status} /></div>
     <p>{item.enquiryReference} · {item.fullName} · <a className="text-link" href={"tel:" + item.phone}>{item.phone}</a></p>
-    {item.eventDate && <p>Event date · {String(item.eventDate).slice(0, 10)}</p>}
+    {item.eventDate && <p>Event date · {String(item.eventDate).slice(0, 10)}{item.eventTime && " at " + item.eventTime + " IST"}</p>}
+    {!item.eventDate && item.eventTime && <p>Preferred time · {item.eventTime} IST</p>}
     {item.numberOfGuests && <p>Expected guests · {item.numberOfGuests}</p>}
     <p className="preserve-lines">{item.message}</p>
+    {item.specialInstructions && <p className="preserve-lines">Special instructions · {item.specialInstructions}</p>}
     <details className="form-nav"><summary>Manage enquiry</summary><form className="stack-form" method="post" onSubmit={event => {
       event.preventDefault()
       const data = formValues(event)
@@ -145,6 +148,8 @@ export function PaymentItem({ item, changed }) {
 export function NotificationItem({ item, changed }) {
   const action = useAction()
   return <article className="record"><div className="toolbar"><h3>{item.title}</h3><span className="pill">{item.readAt ? "Read" : "Unread"}</span></div><p>{item.message}</p><p>{stamp(item.createdAt)}</p>
+    {item.enquiry && <div className="stack"><p>{item.enquiry.fullName} · {item.enquiry.phone}{item.enquiry.eventDate && " · " + String(item.enquiry.eventDate).slice(0, 10)}</p>
+      <Link className="text-link" href={"/admin/enquiries?id=" + item.enquiry._id}>Open Enquiry</Link></div>}
     {!item.readAt && <div className="actions"><button className="button outline" disabled={action.pending} onClick={() => action.run(async () => {
       await api(adminApi + "notifications/" + item._id, { method: "PATCH" })
       window.dispatchEvent(new Event("chaman-notifications-read"))
@@ -153,3 +158,31 @@ export function NotificationItem({ item, changed }) {
   </article>
 }
 
+
+export function ServiceEditor({ service, saved, close }) {
+  const action = useAction()
+  function submit(event) {
+    event.preventDefault()
+    const { price, ...data } = formValues(event)
+    action.run(async () => {
+      const money = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(price)
+      if (price && !money) throw new Error("Enter a price with up to two decimal places.")
+      const priceInPaise = money ? Number(money[1]) * 100 + Number((money[2] || "").padEnd(2, "0")) : null
+      await api(adminApi + "services" + (service ? "/" + service._id : ""), { method: service ? "PATCH" : "POST",
+        data: { ...data, priceInPaise, isActive: data.isActive === "on", images: data.images.split(/\r?\n/).map(item => item.trim()).filter(Boolean) } })
+      saved()
+      close()
+    })
+  }
+  return <form className="stack-form" method="post" onSubmit={submit}>
+    {!service && <label>Service slug<input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" required maxLength={80} /></label>}
+    <label>Service name<input name="name" defaultValue={service?.name} required maxLength={100} /></label>
+    <label>Description<textarea name="description" defaultValue={service?.description} required maxLength={3000} /></label>
+    <label>Local image paths, one per line<textarea name="images" defaultValue={service?.images?.join("\n")} /></label>
+    <div className="form-row"><label>Confirmed price (₹)<input name="price" type="number" min="0.01" max="1000000" step="0.01" defaultValue={service?.priceInPaise ? (service.priceInPaise / 100).toFixed(2) : ""} /></label>
+      <label>Display order<input name="displayOrder" type="number" min="0" max="100000" defaultValue={service?.displayOrder ?? 0} required /></label></div>
+    <label className="payment-choice"><input type="checkbox" name="isActive" defaultChecked={service?.isActive ?? false} /> Active listing</label>
+    <FormFeedback error={action.error} />
+    <div className="actions"><button className="button dark" disabled={action.pending}>Save Service</button><button type="button" className="button outline" onClick={close}>Close</button></div>
+  </form>
+}

@@ -1,14 +1,16 @@
 "use client"
+import { HOTEL_POLICY } from "@/config/hotel-policy"
+import { StayTimings } from "./stay-timings"
 import { useRef } from "react"
 import { ArrowRight, CalendarDays, Search, UsersRound } from "lucide-react"
 
 export function localToday() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+  return new Intl.DateTimeFormat("en-CA", { timeZone: HOTEL_POLICY.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
 }
 export function tomorrow(value) {
   const date = new Date(value + "T00:00:00Z")
   if (!Number.isFinite(+date)) return tomorrow(localToday())
-  date.setUTCDate(date.getUTCDate() + 1)
+  date.setUTCDate(date.getUTCDate() + HOTEL_POLICY.minimumNights)
   return date.toISOString().slice(0, 10)
 }
 export function StayForm({ compact = false, selection = {} }) {
@@ -27,6 +29,7 @@ export function StayForm({ compact = false, selection = {} }) {
     <label><span><UsersRound size={16} /> Guests</span><input aria-label="Guests" name="numberOfGuests" type="number" min="1" max="100" defaultValue={selection.numberOfGuests || 2} required /></label>
     <label><span>Room Category</span><select aria-label="Room Category" name="roomType" defaultValue={selection.roomType || ""}><option value="">All room types</option><option value="AC">AC Room</option><option value="NON_AC">Non-AC Room</option></select></label>
     <button className="button dark" type="submit">{compact ? <Search size={17} /> : <ArrowRight size={17} />} Search Availability</button>
+    <StayTimings />
   </form>
 }
 

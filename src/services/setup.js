@@ -1,3 +1,4 @@
+import { isolatedInventory } from "../config/inventory.js"
 import { isDeepStrictEqual } from "node:util"
 import bcrypt from "bcryptjs"
 import { connectDB, databaseSupportsTransactions } from "../lib/db.js"
@@ -58,14 +59,16 @@ export async function seedServices() {
     await Service.updateOne({ slug: service.slug }, { $setOnInsert: service }, { upsert: true })
   }
 }
+const fixtureRates = { AC: 59900, NON_AC: 49900 }
+
 export async function seedDemo() {
-  const uri = process.env.MONGODB_URI || ""
-  if (!/^mongodb:\/\/(?:localhost|127\.0\.0\.1):27017\/grand_hotel_chaman(?:_test(?:_[a-z0-9]+)?)?$/.test(uri) || process.env.NODE_ENV === "production" || process.env.NETLIFY === "true") {
+  if (!isolatedInventory()) {
     throw new Error("Demo inventory requires a development MongoDB database on localhost.")
   }
   for (const item of ROOM_CATEGORIES) {
     const roomNumber = "DEMO-" + item.type
-    const { title, type: roomType, image, priceInPaise, description } = item
+    const { title, type: roomType, image, description } = item
+    const priceInPaise = fixtureRates[roomType]
     await Room.updateOne({ roomNumber }, { $setOnInsert: {
       roomNumber, roomType, images: [image], title, description, priceInPaise, capacity: 2, isDemo: true
     } }, { upsert: true })
@@ -73,9 +76,7 @@ export async function seedDemo() {
 }
 
 export async function seedProvisionalRooms() {
-  const uri = process.env.MONGODB_URI || ""
-  if (!/^mongodb:\/\/(?:localhost|127\.0\.0\.1):27017\/grand_hotel_chaman(?:_test(?:_[a-z0-9]+)?)?$/.test(uri) ||
-      process.env.NODE_ENV === "production" || process.env.NETLIFY === "true") {
+  if (!isolatedInventory()) {
     throw new Error("Provisional inventory requires the local development database.")
   }
   const sharedAmenities = ["Double bed", "Attached bathroom", "Free Wi-Fi", "Television", "Ceiling fan", "Room service", "Drinking water"]
@@ -84,7 +85,7 @@ export async function seedProvisionalRooms() {
     return Array.from({ length: 10 }, (_, index) => ({
       roomNumber: String((ac ? 101 : 201) + index), roomType: category.type, title: category.title,
       description: "Provisional development inventory for up to two adults.",
-      priceInPaise: category.priceInPaise, capacity: 2, isProvisional: true,
+      priceInPaise: fixtureRates[category.type], capacity: 2, isProvisional: true,
       amenities: ac ? ["Air conditioning", ...sharedAmenities] : sharedAmenities,
       images: [ac ? category.image : "/images/gallery/bed.jpeg"]
     }))

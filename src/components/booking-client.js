@@ -1,4 +1,6 @@
 "use client"
+import { arrivalLabel, bookingArrival, bookingDeparture, departureLabel, TIMING_NOTICE } from "@/config/hotel-policy"
+import { StayTimings } from "./stay-timings"
 import { HotelImage } from "./hotel-image"
 import Link from "next/link"
 import { ArrowRight, CreditCard, Download, Printer } from "lucide-react"
@@ -32,38 +34,61 @@ function searchParams(selection) {
 }
 export function Availability({ selection }) {
   const query = searchParams(selection)
+  return <><StayForm key={"form:" + query} selection={selection} /><RoomResults key={"results:" + query} selection={selection} query={query} /></>
+}
+
+function RoomResults({ selection, query }) {
   const request = useResource(selection.checkInDate && selection.checkOutDate ? "/api/rooms/availability?" + query : null)
+  const [openCategory, setOpenCategory] = useState(null)
+  const [roomId, setRoomId] = useState(null)
+  const router = useRouter()
   const groups = ROOM_CATEGORIES.filter(category => !selection.roomType || category.type === selection.roomType).map(category => ({
     ...category, rooms: (request.value || []).filter(room => room.roomType === category.type)
   }))
-  return <>
-    <StayForm key={query} selection={selection} />
-    <section className="booking-results" aria-label="Availability results">
-      {request.loading && <div className="skeleton" role="status" aria-label="Searching availability" />}
-      <FormFeedback error={request.error} />
-      {request.value?.length === 0 && <p className="empty" role="status">No rooms match these dates and guest count. Try different dates or a different category.</p>}
-      {request.value && <><h2>Available rooms</h2><div className="record-list">
-        {groups.map(category => {
-          const cheapest = category.rooms[0]
-          const amount = category.rooms.length
-          return <article className="record" key={category.type}>
-          <div className="available-room">
-          <div className="photo"><HotelImage src={cheapest?.images[0] || category.image} alt={category.title} fill sizes="(max-width: 620px) 100vw, 220px" /></div>
-          <div>
+  return <section className="booking-results" aria-label="Availability results">
+    {request.loading && <div className="skeleton" role="status" aria-label="Searching availability" />}
+    <FormFeedback error={request.error} />
+    {request.value && <><h2>Available rooms</h2><StayTimings /><div className="record-list">
+      {groups.map(category => {
+        const cheapest = category.rooms[0]
+        const count = category.rooms.length
+        const open = openCategory === category.type
+        const selected = open && category.rooms.find(room => room._id === roomId)
+        return <article className="record stack" key={category.type}>
           <div className="toolbar"><h3>{category.title}</h3>{cheapest && <span className="rate">From <strong>{currency(cheapest.priceInPaise)}</strong> / night</span>}</div>
-          <p role="status">{amount} {amount === 1 ? "room" : "rooms"} available for your dates</p>
-          {cheapest && <>
-            <p>{currency(cheapest.totalAmountInPaise)} for {cheapest.numberOfNights} {cheapest.numberOfNights === 1 ? "night" : "nights"}</p>
-            {category.rooms.some(room => room.isProvisional || room.isDemo) && <p><strong>Includes provisional development inventory</strong></p>}
-            <div className="actions"><Link className="button dark" href={"/checkout?" + searchParams({ ...selection, roomType: category.type })}>Select Room <ArrowRight size={17} /></Link></div>
-          </>}
-          </div>
-          </div>
+          {count ? <>
+            <p>{count} {count === 1 ? "room" : "rooms"} available for your dates</p>
+            <div className="actions"><button className="button dark" type="button" aria-expanded={open} aria-controls={"rooms-" + category.type}
+              onClick={() => { setOpenCategory(open ? null : category.type); setRoomId(null) }}>Select Room <ArrowRight size={17} /></button></div>
+            <div id={"rooms-" + category.type} hidden={!open}>
+              {open && <form className="stack" onSubmit={event => {
+                event.preventDefault()
+                if (selected) router.push("/checkout?" + searchParams({ ...selection, roomType: category.type, roomId: selected._id, roomNumber: selected.roomNumber }))
+              }}>
+                <fieldset className="room-picker"><legend>Choose a {category.title} number</legend>
+                  <div className="room-options">{category.rooms.map(room => <label className="room-option" key={room._id}>
+                    <span className="room-option-heading"><input type="radio" name="roomId" value={room._id} checked={roomId === room._id}
+                      onChange={() => setRoomId(room._id)} aria-label={"Room " + room.roomNumber} />
+                      <strong>Room {room.roomNumber}</strong><span className="pill good">Available</span></span>
+                    <span className="photo room-option-photo"><HotelImage src={room.images?.[0] || "/images/rooms/unavailable.svg"} alt={room.images?.[0] ? room.title : "Room photograph unavailable"} fill sizes="(max-width: 620px) 100vw, 360px" /></span>
+                    <span>{category.title} · Up to {room.capacity} {room.capacity === 1 ? "guest" : "guests"}</span>
+                    {room.amenities?.length > 0 && <span>{room.amenities.join(" · ")}</span>}
+                    <span><strong>{currency(room.priceInPaise)}</strong> / night</span>
+                    <span>{room.numberOfNights} {room.numberOfNights === 1 ? "night" : "nights"} · {currency(room.totalAmountInPaise)} total</span>
+                    {(room.isProvisional || room.isDemo) && <small>Development inventory</small>}
+                  </label>)}</div>
+                </fieldset>
+                <div className="actions room-selection-summary">
+                  {selected && <p role="status"><strong>Room {selected.roomNumber} · {currency(selected.totalAmountInPaise)}</strong> total for {selected.numberOfNights} {selected.numberOfNights === 1 ? "night" : "nights"} (including tax)</p>}
+                  <button className="button dark" type="submit" disabled={!selected}>Continue to Checkout <ArrowRight size={17} /></button>
+                </div>
+              </form>}
+            </div>
+          </> : <p className="empty" role="status">No rooms available for your selected dates.</p>}
         </article>
-        })}
-      </div></>}
-    </section>
-  </>
+      })}
+    </div></>}
+  </section>
 }
 
 function razorpayScript() {
@@ -107,13 +132,13 @@ export async function openRazorpay(booking, account) {
 }
 
 export function Checkout({ selection }) {
-  const { roomId, roomType, ...dates } = selection
+  const { roomId, roomNumber, roomType, ...dates } = selection
   const path = "/checkout?" + searchParams(selection)
   const router = useRouter()
   const account = useResource("/api/auth/guest/me")
   const settings = useResource("/api/settings")
-  const availability = useResource(dates.checkInDate && dates.checkOutDate && (roomId || roomType) ? "/api/rooms/availability?" + searchParams({ ...dates, roomType }) : null)
-  const item = roomId ? availability.value?.find(room => room._id === roomId) : availability.value?.[0]
+  const availability = useResource(dates.checkInDate && dates.checkOutDate && roomId && roomType ? "/api/rooms/availability?" + searchParams({ ...dates, roomType }) : null)
+  const item = availability.value?.find(room => room._id === roomId && (!roomNumber || room.roomNumber === roomNumber))
   const category = ROOM_CATEGORIES.find(entry => entry.type === roomType)
   const action = useAction()
   const [method, setMethod] = useState("PAY_AT_COUNTER")
@@ -127,8 +152,8 @@ export function Checkout({ selection }) {
       try { body ||= JSON.parse(sessionStorage.getItem(storageKey)) } catch {}
       if (!body) {
         if (!item) throw new Error("No previous checkout attempt was found for this stay.")
-        const target = roomId ? { roomId } : { roomType, maxTotalAmountInPaise: item.totalAmountInPaise }
-        body = { ...dates, ...target, paymentMethod: method, idempotencyKey: crypto.randomUUID() }
+        body = { ...dates, roomId, roomType, roomNumber: item.roomNumber, expectedTotalAmountInPaise: item.totalAmountInPaise,
+          paymentMethod: method, idempotencyKey: crypto.randomUUID() }
         attempt.current = { key: storageKey, body }
         try { sessionStorage.setItem(storageKey, JSON.stringify(body)) } catch {}
       }
@@ -140,7 +165,7 @@ export function Checkout({ selection }) {
       try {
         created = await api("/api/bookings", { method: "POST", data: body })
       } catch (error) {
-        if (["CATEGORY_UNAVAILABLE", "PRICE_CHANGED", "HOLD_EXPIRED", "ROOM_ALLOCATION_LOST"].includes(error.code)) {
+        if (["ROOM_UNAVAILABLE", "PRICE_CHANGED", "HOLD_EXPIRED", "ROOM_ALLOCATION_LOST"].includes(error.code)) {
           clearAttempt()
           availability.reload()
         }
@@ -157,9 +182,9 @@ export function Checkout({ selection }) {
     <Link className="button dark" href={guestLogin(path)}>Guest Login</Link><Link className="button outline" href={"/register?next=" + encodeURIComponent(path)}>Register</Link></div></div>
   if (account.loading || availability.loading || settings.loading) return <div className="skeleton" role="status" aria-label="Loading checkout" />
   if (account.error || availability.error || settings.error) return <FormFeedback error={account.error || availability.error || settings.error} />
-  if (!item) return <div className="panel"><h2>Room unavailable</h2><p>Check your bookings if you recently reserved this stay, or search for a different room.</p><div className="form-nav">
+  if (!item) return <div className="panel"><h2>{roomId ? "Room unavailable" : "Select a room"}</h2><p>Select an available room number for your stay.</p><div className="form-nav">
     <Link className="button dark" href={"/booking?" + searchParams({ ...dates, roomType })}>Search Rooms</Link><Link className="button outline" href="/profile">My Bookings</Link></div>
-    <button type="button" className="button outline" disabled={action.pending} onClick={checkout}>Recover previous checkout</button>
+    {roomId && <button type="button" className="button outline" disabled={action.pending} onClick={checkout}>Recover previous checkout</button>}
     {booking && <Link className="button outline" href={"/booking/" + booking._id}>View Booking</Link>}
     <FormFeedback error={action.error} />
   </div>
@@ -168,16 +193,17 @@ export function Checkout({ selection }) {
       <form className="stack-form" method="post" onSubmit={checkout}>
         <label className="payment-choice"><input type="radio" name="method" value="PAY_AT_COUNTER" checked={method === "PAY_AT_COUNTER"} onChange={() => setMethod("PAY_AT_COUNTER")} /><span>Pay at Counter <small>Pay the amount due at the hotel.</small></span></label>
         <label className="payment-choice"><input type="radio" name="method" value="RAZORPAY" disabled={!settings.value.onlinePaymentsAvailable} checked={method === "RAZORPAY"} onChange={() => setMethod("RAZORPAY")} /><span>Razorpay <small>{settings.value.onlinePaymentsAvailable ? "Payment options appear in Razorpay Checkout." : "Online payments are currently unavailable."}</small></span></label>
+        <p className="field-help">{TIMING_NOTICE} All timings are in IST.</p>
         <p className="field-help"><Link href="/policies" className="text-link">View booking and cancellation policies</Link></p>
         <FormFeedback error={action.error} />
         {booking ? <Link className="button dark" href={"/booking/" + booking._id}>View Booking</Link> : <button type="submit" className="button dark" disabled={action.pending}>{action.pending ? "Preparing booking…" : method === "RAZORPAY" ? "Continue to Payment" : "Confirm Booking"}</button>}
       </form>
     </div>
     <aside className="panel"><h2>Stay summary</h2><Definition rows={[
-      ["Room", roomId ? item.title : category?.title], ["Check-in", shortDate(dates.checkInDate)], ["Check-out", shortDate(dates.checkOutDate)],
+      ["Room number", item.roomNumber], ["Room category", category?.title], ["Room", item.title], ["Check-in", arrivalLabel(shortDate(dates.checkInDate))], ["Check-out", departureLabel(shortDate(dates.checkOutDate))],
       ["Guests", dates.numberOfGuests], ["Nights", item.numberOfNights], ["Nightly rate", currency(item.priceInPaise)],
       ["Tax", currency(item.taxInPaise)], ["Total", currency(item.totalAmountInPaise)]
-    ]} />{!roomId && <p>A room in this category will be assigned when you book.</p>}
+    ]} />
       {(item.isProvisional || item.isDemo) && <p><strong>Provisional development inventory</strong></p>}
     </aside>
   </div>
@@ -186,7 +212,8 @@ export function Checkout({ selection }) {
 export function BookingRecord({ booking, controls = true }) {
   return <article className="record">
     <div className="toolbar"><h3>{booking.roomPriceSnapshot.title}</h3><Status value={booking.bookingStatus} /></div>
-    <p>{booking.bookingReference} · {shortDate(booking.checkInDate)} – {shortDate(booking.checkOutDate)}</p>
+    <p>Room {booking.roomPriceSnapshot.roomNumber} · {statusText(booking.roomPriceSnapshot.roomType || booking.requestedRoomType) || booking.roomPriceSnapshot.title}</p>
+    <p>{booking.bookingReference} · {bookingArrival(shortDate(booking.checkInDate), booking.stayPolicy)} – {bookingDeparture(shortDate(booking.checkOutDate), booking.stayPolicy)}</p>
     <p>{currency(booking.totalAmountInPaise)} · {statusText(booking.paymentMethod)} <Status value={booking.paymentStatus} /></p>
     {controls && <div className="actions"><Link className="text-link" href={"/booking/" + booking._id}>View Booking <ArrowRight size={16} /></Link></div>}
   </article>
@@ -206,8 +233,9 @@ export function BookingDetails({ id }) {
   return <div className="checkout-grid"><div className="panel">
     <h2>{record.bookingReference}</h2><div className="record-list"><BookingRecord booking={record} controls={false} /></div>
     <Definition rows={[
-      ["Guest", record.guestName], ["Check-in", shortDate(record.checkInDate)], ["Check-out", shortDate(record.checkOutDate)],
-      ["Assigned room", record.roomPriceSnapshot.roomNumber],
+      ["Guest", record.guestName], ["Check-in", bookingArrival(shortDate(record.checkInDate), record.stayPolicy)], ["Check-out", bookingDeparture(shortDate(record.checkOutDate), record.stayPolicy)],
+      ["Room number", record.roomPriceSnapshot.roomNumber],
+      ["Room category", statusText(record.roomPriceSnapshot.roomType || record.requestedRoomType) || record.roomPriceSnapshot.title],
       ["Guests", record.numberOfGuests], ["Nights", record.numberOfNights], ["Nightly rate", currency(record.roomPriceSnapshot.priceInPaise)],
       ["Tax", currency(record.taxInPaise)], ["Total", currency(record.totalAmountInPaise)]
     ]} />
@@ -236,9 +264,10 @@ export function BookingDetails({ id }) {
     <Link className="text-link" href="/profile">My Bookings</Link>
   </div></aside></div>
 }
-export function PrintableReceipt({ id }) {
-  const receipt = useResource("/api/bookings/" + encodeURIComponent(id) + "/receipt")
-  if (receipt.error?.status === 401) return <Link className="button dark" href={guestLogin("/booking/" + id + "/receipt")}>Sign In</Link>
+export function PrintableReceipt({ id, admin = false }) {
+  const path = (admin ? "/api/admin/bookings/" : "/api/bookings/") + encodeURIComponent(id) + "/receipt"
+  const receipt = useResource(path)
+  if (receipt.error?.status === 401) return <Link className="button dark" href={admin ? "/admin/login" : guestLogin("/booking/" + id + "/receipt")}>Sign In</Link>
   if (receipt.error) return <FormFeedback error={receipt.error} />
   if (!receipt.value) return <div className="skeleton" role="status" aria-label="Loading document" />
   const { hotelName, title, rows } = receipt.value
@@ -246,7 +275,7 @@ export function PrintableReceipt({ id }) {
     <div className="receipt-logo"><HotelImage src="/images/logo/crest.jpeg" alt="" width={52} height={52} /><strong>{hotelName}</strong></div>
     <h1>{title}</h1><Definition rows={rows} />
     <div className="actions no-print"><button className="button dark" onClick={() => window.print()}><Printer size={17} /> Print</button>
-      <a className="button outline" href={"/api/bookings/" + id + "/receipt?format=pdf"} download><Download size={17} /> Download PDF</a></div>
+      <a className="button outline" href={path + "?format=pdf"} download><Download size={17} /> Download PDF</a></div>
   </article>
 }
 

@@ -231,7 +231,8 @@ figcaption { color: var(--text); padding-block: 9px; font-size: .86rem; }
 }
 @media print {
   body { background: white; }
-  .site-header, .site-footer, .no-print, .skip { display: none !important; }
+  .site-header, .site-footer, .no-print, .skip, .admin-sidebar, .admin-top { display: none !important; }
+  .admin-layout, .admin-main { display: block; padding: 0; }
   .print-sheet { margin: 0; width: 100%; padding: 0; border: 0; }
 }
 
@@ -266,3 +267,17 @@ figcaption { color: var(--text); padding-block: 9px; font-size: .86rem; }
   .profile-layout .definition > div { display: grid; gap: 2px; }
   .profile-layout .definition dd { text-align: left; }
 }
+
+.room-picker { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.room-picker legend { margin-bottom: 12px; font-weight: 700; }
+.room-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
+.room-option { display: grid; gap: 8px; align-content: start; padding: 14px; cursor: pointer; border: 1px solid var(--line); border-radius: 4px; overflow-wrap: anywhere; }
+.room-option:has(input:checked) { background: #F8F4E9; border-color: #C9A45C; box-shadow: inset 0 0 0 2px #C9A45C; }
+.room-option:has(input:focus-visible) { outline: 3px solid #a76718; outline-offset: 3px; }
+.room-option-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.room-option-heading input { width: 20px; height: 20px; margin: 0; accent-color: #111111; }
+.room-option-photo { display: block; min-height: 135px; }
+.room-selection-summary { position: sticky; bottom: 0; z-index: 1; padding-block: 12px; border-top: 1px solid var(--line); background: white; }
+
+.stay-form .stay-timings { grid-column: 1 / -1; margin: 0; font-size: .875rem; }
+.stay-timings { line-height: 1.5; }

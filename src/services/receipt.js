@@ -1,15 +1,24 @@
+import { clockLabel } from "../config/hotel-policy.js"
 import PDFDocument from "pdfkit"
 import { join } from "node:path"
-import { HOTEL_NAME, currency } from "../config/hotel.js"
+import { HOTEL_ADDRESS, HOTEL_NAME, HOTEL_PHONE, currency } from "../config/hotel.js"
+import { Payment } from "../models/index.js"
+import { bookingPaymentDetails } from "./guest-profile.js"
+import { hasBookingConfirmation } from "./booking.js"
 import { hotelToday } from "../lib/validation.js"
 
 export const dateLabel = value => {
   if (!value) return ""
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value))
 }
-export function receiptDetails(booking, hotelName = HOTEL_NAME, document) {
+export async function receiptPayment(booking) {
+  const records = await Payment.find({ bookingId: booking._id, guestId: booking.guestId, status: "RECEIVED" }).lean()
+  return bookingPaymentDetails(booking, records)
+}
+
+export function receiptDetails(booking, hotelName = HOTEL_NAME, document, options) {
   const paid = booking.paymentStatus === "PAID"
-  const confirmed = ["CONFIRMED", "CHECKED_IN"].includes(booking.bookingStatus)
+  const confirmed = hasBookingConfirmation(booking.bookingStatus)
   const title = document === "confirmation" ? (paid ? "Booking Confirmation" : "Booking Confirmation — Payment Due")
     : paid ? "Payment Receipt — Paid" : confirmed && booking.paymentStatus === "UNPAID"
       ? "Booking Confirmation — Payment Due" : "Booking and Payment Statement"
@@ -21,7 +30,9 @@ export function receiptDetails(booking, hotelName = HOTEL_NAME, document) {
     ["Room category", category],
     ["Room number", booking.roomPriceSnapshot.roomNumber],
     ["Check-in", dateLabel(booking.checkInDate)],
+    ...(booking.stayPolicy?.checkInTime ? [["Check-in time", "From " + clockLabel(booking.stayPolicy.checkInTime) + " IST"]] : []),
     ["Check-out", dateLabel(booking.checkOutDate)],
+    ...(booking.stayPolicy?.checkOutTime ? [["Check-out time", "By " + clockLabel(booking.stayPolicy.checkOutTime) + " IST"]] : []),
     ["Nights / guests", booking.numberOfNights + " / " + booking.numberOfGuests],
     ["Nightly rate", currency(booking.roomPriceSnapshot.priceInPaise)],
     ["Tax", currency(booking.taxInPaise)],
@@ -31,6 +42,19 @@ export function receiptDetails(booking, hotelName = HOTEL_NAME, document) {
     ["Booking status", booking.bookingStatus.replaceAll("_", " ")],
     ["Issued", dateLabel(hotelToday())]
   ]
+  const { settings, payment = bookingPaymentDetails(booking, []), guestMobile } = options ?? {}
+  if (settings || guestMobile !== undefined) {
+    rows.unshift(["Hotel address", settings?.address || HOTEL_ADDRESS], ["Hotel contact",
+      [settings?.contactNumber || HOTEL_PHONE, settings?.contactEmail].filter(Boolean).join(" · ")])
+  }
+  if (paid && document !== "confirmation" && booking.receiptNumber) rows.splice(rows.findIndex(([label]) => label === "Booking reference"), 0,
+    ["Receipt number", booking.receiptNumber])
+  if (guestMobile !== undefined) rows.splice(rows.findIndex(([label]) => label === "Guest") + 1, 0, ["Registered mobile", guestMobile ?? "Not available."])
+  rows.splice(rows.findIndex(([label]) => label === "Total") + 1, 0,
+    ["Amount paid", currency(payment.paid)], ["Outstanding amount", currency(payment.outstanding)])
+  if (booking.acceptedProviderPaymentId) rows.push(["Transaction reference", booking.acceptedProviderPaymentId])
+  const issued = paid && document !== "confirmation" ? booking.receiptIssuedAt || booking.paidAt || payment.date : booking.createdAt
+  if (issued) rows.find(([label]) => label === "Issued")[1] = dateLabel(hotelToday(new Date(issued)))
   return { hotelName, title, rows }
 }
 const receiptFonts = {
@@ -101,12 +125,12 @@ export async function receiptPDF(details) {
   drawLines(pdf, hotelLines, 116, 61, 27)
   const titleY = Math.max(128, 61 + hotelLines.length * 27 + 18)
   pdf.font("Helvetica-Bold").fontSize(16).text(details.title, 56, titleY, { width: 483 })
-  let y = pdf.y + 20
+  let y = pdf.y + 14
   for (const [key, rawValue] of details.rows) {
     const lineHeight = 15
     pdf.fontSize(10)
     const lines = wrappedLines(pdf, rawValue, 334)
-    const height = Math.max(29, lines.length * lineHeight + 15)
+    const height = Math.max(25, lines.length * lineHeight + 10)
     if (y + height > pdf.page.height - 56) {
       pdf.addPage()
       y = 56

@@ -23,7 +23,8 @@ export const POST = endpoint(async request => {
   await limit("booking-account", account._id, 20, 900)
   const input = await body(request)
   if (input?.paymentMethod === "RAZORPAY") check(razorpayReady(), "Online payments are temporarily unavailable. Choose Pay at Counter.", 503)
-  const booking = input?.roomType ? await createCategoryBooking(account, input) : await createBooking(account, input)
+  const booking = input?.roomType && !Object.hasOwn(input, "roomId")
+    ? await createCategoryBooking(account, input) : await createBooking(account, input)
   return ok(publicBooking(booking), 201)
 })
 

@@ -1,3 +1,4 @@
+import { HOTEL_POLICY } from "../config/hotel-policy.js"
 import { cache } from "react"
 import { connectDB } from "./db.js"
 import { hotelSettings } from "../services/admin.js"
@@ -9,16 +10,16 @@ export const publicSettings = cache(async function publicSettings() {
   try {
     await connectDB()
     const settings = await hotelSettings(true)
-    return { ...settings, hotelName: settings?.hotelName || HOTEL_NAME, address: settings?.address ?? HOTEL_ADDRESS,
+    return { ...settings, checkInTime: HOTEL_POLICY.checkInTime, checkOutTime: HOTEL_POLICY.checkOutTime, hotelName: settings?.hotelName || HOTEL_NAME, address: settings?.address ?? HOTEL_ADDRESS,
       contactNumber: settings?.contactNumber ?? HOTEL_PHONE, whatsappNumber: settings?.whatsappNumber ?? process.env.NEXT_PUBLIC_WHATSAPP_NUMBER }
   } catch {
-    return { hotelName: HOTEL_NAME, contactNumber: HOTEL_PHONE, address: HOTEL_ADDRESS }
+    return { hotelName: HOTEL_NAME, contactNumber: HOTEL_PHONE, address: HOTEL_ADDRESS, checkInTime: HOTEL_POLICY.checkInTime, checkOutTime: HOTEL_POLICY.checkOutTime }
   }
 })
 export async function activeServices() {
   try {
     await connectDB()
-    return await Service.find({ isActive: true }).sort({ displayOrder: 1 }).lean()
+    return await Service.find({ isActive: true }).select("slug name description images priceInPaise displayOrder").sort({ displayOrder: 1 }).lean()
   } catch {
     return null
   }
@@ -34,9 +35,9 @@ export async function roomCategories() {
     ])
     return ROOM_CATEGORIES.map(category => {
       const row = rows.find(item => item._id === category.type)
-      return row ? { ...category, priceInPaise: row.rate, capacity: row.capacity } : category
+      return { ...category, priceInPaise: row?.rate, capacity: row?.capacity }
     })
   } catch {
-    return ROOM_CATEGORIES
+    return ROOM_CATEGORIES.map(category => ({ ...category, priceInPaise: undefined }))
   }
 }

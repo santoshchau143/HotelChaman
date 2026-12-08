@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 import { Booking, Payment, Room } from "../models/index.js"
 import { check, fields, objectId, string } from "../lib/validation.js"
-import { findBooking, notify, publicBooking, refreshBooking } from "./booking.js"
+import { issuedReceipt, findBooking, notify, publicBooking, refreshBooking } from "./booking.js"
 
 export function validSignature(raw, signature, secret) {
   if (!secret || typeof signature !== "string" || !/^[a-f0-9]{64}$/i.test(signature)) return false
@@ -135,7 +135,7 @@ export async function reconcilePayment(paymentId, { account, expectedOrderId, ex
     await Booking.updateOne({
       _id: booking._id, orderId: payment.order_id, bookingStatus: "PENDING_PAYMENT",
       $expr: { $gt: ["$holdExpiresAt", "$$NOW"] }
-    }, { $set: { bookingStatus: "CONFIRMED", paymentStatus: "PAID", acceptedProviderPaymentId: payment.id, paidAt }, $unset: { holdExpiresAt: 1 } })
+    }, { $set: { bookingStatus: "CONFIRMED", paymentStatus: "PAID", acceptedProviderPaymentId: payment.id, paidAt, ...issuedReceipt(booking, paidAt) }, $unset: { holdExpiresAt: 1 } })
   }
   let fresh = await Booking.findById(booking._id).lean()
   const accepted = fresh.acceptedProviderPaymentId === payment.id

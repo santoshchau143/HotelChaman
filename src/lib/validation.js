@@ -1,3 +1,4 @@
+import { HOTEL_POLICY } from "../config/hotel-policy.js"
 import { createHash, randomBytes } from "node:crypto"
 
 export class AppError extends Error {
@@ -61,14 +62,14 @@ export function calendarDate(value) {
   check(Number.isFinite(+date) && date.toISOString().slice(0, 10) === value, "Choose a valid calendar date.")
   return date
 }
-export const hotelToday = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(now)
+export const hotelToday = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: HOTEL_POLICY.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now)
 export function stay(input, now = new Date()) {
   const checkInDate = calendarDate(input.checkInDate)
   const checkOutDate = calendarDate(input.checkOutDate)
   const numberOfNights = (+checkOutDate - +checkInDate) / 86400000
   check(checkInDate >= calendarDate(hotelToday(now)), "Check-in cannot be in the past.")
   check(checkInDate <= new Date(+calendarDate(hotelToday(now)) + 366 * 86400000), "Choose a check-in within the next year.")
-  check(numberOfNights >= 1 && numberOfNights <= 30, "Choose a stay of 1 to 30 nights with checkout after check-in.")
+  check(numberOfNights >= HOTEL_POLICY.minimumNights && numberOfNights <= 30, "Choose a stay of 1 to 30 nights with checkout after check-in.")
   return { checkInDate, checkOutDate, numberOfNights, numberOfGuests: integer(input.numberOfGuests, "guest count", 1, 100) }
 }
 export const overlaps = (a, b) => a.checkInDate < b.checkOutDate && a.checkOutDate > b.checkInDate

@@ -19,7 +19,7 @@ export async function editGuestProfile(account, input) {
   return publicAccount(updated)
 }
 
-function paymentDetails(booking, records) {
+export function bookingPaymentDetails(booking, records) {
   const matched = records.find(payment => String(payment.bookingId) === String(booking._id) &&
     (booking.paymentMethod === "RAZORPAY" ? payment.provider === "RAZORPAY" &&
       payment.providerPaymentId === booking.acceptedProviderPaymentId : payment.provider === "COUNTER"))
@@ -64,7 +64,7 @@ export async function guestProfile(account, bookingPage, enquiryPage, now = new 
       } }
     ]),
     Enquiry.find(enquiryScope).sort(order).skip(skip(enquiryPage)).limit(pageSize)
-      .select("enquiryReference serviceId eventDate createdAt status").populate("serviceId", "name").lean(),
+      .select("enquiryReference serviceId eventDate eventTime numberOfGuests createdAt status").populate("serviceId", "name").lean(),
     Enquiry.countDocuments(enquiryScope)
   ])
   const { items = [], summary: [counts] = [] } = bookings[0] || {}
@@ -79,11 +79,11 @@ export async function guestProfile(account, bookingPage, enquiryPage, now = new 
     bookings: { page: bookingPage, total: summary.total, limit: pageSize, items: items.map(booking => ({
       ...publicBooking(booking),
       hasConfirmation: hasBookingConfirmation(booking.bookingStatus),
-      payment: paymentDetails(booking, records)
+      payment: bookingPaymentDetails(booking, records)
     })) },
     enquiries: { page: enquiryPage, total: enquiryTotal, limit: pageSize, items: enquiries.map(enquiry => ({
       reference: enquiry.enquiryReference, serviceName: enquiry.serviceId?.name,
-      eventDate: enquiry.eventDate, date: enquiry.createdAt, status: enquiry.status
+      eventDate: enquiry.eventDate, eventTime: enquiry.eventTime, numberOfGuests: enquiry.numberOfGuests, date: enquiry.createdAt, status: enquiry.status
     })) }
   }
 }

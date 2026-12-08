@@ -13,7 +13,7 @@ import { changePassword, login, registerGuest, sessionAccount, signSession } fro
 import { requestOtp, resetPassword, verifyOtp } from "../../src/services/otp.js"
 import { createOrder, handleWebhook, verifyCheckout, reconcilePayment } from "../../src/services/razorpay.js"
 import { setupAdmin, setupDatabase, seedDemo, seedProvisionalRooms, seedServices } from "../../src/services/setup.js"
-import { adminList, dashboard, guestStatus, saveRoom, saveSettings, updateEnquiry } from "../../src/services/admin.js"
+import { adminList, dashboard, guestStatus, saveRoom, saveService, saveSettings, updateEnquiry } from "../../src/services/admin.js"
 import { submitEnquiry } from "../../src/services/enquiries.js"
 import { guestProfile } from "../../src/services/guest-profile.js"
 import { receiptDetails, receiptPDF } from "../../src/services/receipt.js"
@@ -64,7 +64,8 @@ test("idempotent setup and database-level validation against duplicate and inval
   assert.deepEqual(duplicates.map(item => item.status).sort(), ["fulfilled", "rejected"])
   assert.equal(await Guest.countDocuments({ email: { $exists: true } }), 0)
 })
-test("admin email/mobile login, guest separation and persistent throttling", async () => {
+test("admin email/mobile login, guest separation and persistent throttling", async ({ mock }) => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() })
   for (const identifier of [" INTEGRATION@EXAMPLE.TEST ", "9800000001"]) {
     const account = await login("admin", { identifier, password }, "integr")
     assert.equal(String(account._id), String(admin._id))
@@ -418,17 +419,22 @@ test("hotel settings use validated persisted values and production statistics ex
   await assert.rejects(saveSettings({ checkInTime: "25:00" }), { status: 400 })
   const updated = await saveSettings({ hotelName: "Isolated Hotel", checkInTime: "13:30", checkOutTime: "10:15", taxBasisPoints: 250 })
   assert.equal(updated.checkInTime, "13:30")
-  const real = { isDemo: { $ne: true } }
+  const approved = await saveRoom({ roomNumber: "116", roomType: "NON_AC", title: "Physical inventory fixture",
+    description: "Approved test room", priceInPaise: 74100, capacity: 1 })
   const previous = process.env.NODE_ENV
   try {
     process.env.NODE_ENV = "production"
     const snapshot = await dashboard({})
-    assert.equal(snapshot.totalRooms, await Room.countDocuments(real))
-    assert.equal(snapshot.activeRooms, await Room.countDocuments({ ...real, isActive: true, operationalStatus: "ACTIVE" }))
+    assert.equal(snapshot.totalRooms, 1)
+    assert.equal(snapshot.activeRooms, 1)
+    assert.equal(snapshot.nonAcRooms, 1)
+    await assert.rejects(saveRoom({ roomNumber: "117", roomType: "AC", title: "Outside inventory",
+      description: "Invalid physical room", priceInPaise: 59900, capacity: 1 }), { status: 400 })
     assert.equal((await availability({ checkInDate: future(84), checkOutDate: future(85), numberOfGuests: 1 })).some(room => room.isDemo), false)
     await assert.rejects(createBooking(first, bookingInput(84, 85)), { status: 409 })
   } finally {
     process.env.NODE_ENV = previous
+    await Room.deleteOne({ _id: approved._id })
   }
 })
 
@@ -795,4 +801,31 @@ test("forgotten-password SMS rejects mobile change fields", async () => {
   await assert.rejects(verifyOtp({ challengeId: "a".repeat(64), code: testCode, change: true }, "recovery-only", provider), /Unsupported/)
   assert.equal(provider.sends, 0)
   assert.equal((await Guest.findById(guest._id)).phone, guest.phone)
+})
+
+test("admin service pricing and activation preserve service IDs and enquiries validate independent IST event times", async () => {
+  const account = await registerGuest(asGuest("9802222644", "Service Activation Fixture"), "fixture-events")
+  const fixture = await saveService({ slug: "event-time-test", name: "Event time fixture", description: "Synthetic service catalogue fixture",
+    images: [], priceInPaise: 12345, displayOrder: 9 })
+  const id = String(fixture._id)
+  const request = { service: fixture.slug, eventDate: future(163), eventTime: "21:30", numberOfGuests: 16,
+    message: "Synthetic event details", specialInstructions: "Synthetic instructions", idempotencyKey: randomUUID() }
+  await assert.rejects(submitEnquiry(request, account, "fixture-events"), { status: 404 })
+  const active = await saveService({ isActive: true }, id)
+  assert.equal(String(active._id), id)
+  assert.equal(active.priceInPaise, 12345)
+  assert.equal((await saveService({ isActive: true }, id)).isActive, true)
+  await assert.rejects(submitEnquiry({ ...request, eventTime: "25:00" }, account, "fixture-events"), { status: 400 })
+  await assert.rejects(submitEnquiry({ ...request, numberOfGuests: 0 }, account, "fixture-events"), { status: 400 })
+  const result = await submitEnquiry(request, account, "fixture-events")
+  const enquiry = await Enquiry.findOne({ enquiryReference: result.enquiryReference }).lean()
+  assert.equal(enquiry.phone, account.phone)
+  assert.equal(enquiry.eventTime, "21:30")
+  assert.equal(enquiry.specialInstructions, request.specialInstructions)
+  assert.equal(String(enquiry.serviceId), id)
+  const notifications = await adminList("notifications", { limit: 100 })
+  assert.ok(notifications.items.some(item => item.enquiry?.phone === account.phone && String(item.relatedEntityId) === String(enquiry._id)))
+  await saveService({ isActive: false }, id)
+  assert.equal(await Service.countDocuments({ slug: fixture.slug }), 1)
+  assert.equal(String((await Enquiry.findById(enquiry._id).lean()).serviceId), id)
 })

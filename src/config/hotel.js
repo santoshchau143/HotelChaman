@@ -3,8 +3,8 @@ export const HOTEL_ADDRESS = "Beside L.N. TVS, near Toll Plaza (NH 27), Madawa N
 export const HOTEL_PHONE = "+917800622260"
 export const SITE_LINKS = [["/", "Home"], ["/about", "About"], ["/rooms", "Rooms"], ["/services", "Services"], ["/gallery", "Gallery"], ["/contact", "Contact"]]
 export const ROOM_CATEGORIES = [
-  { type: "AC", title: "AC Room", slug: "ac", priceInPaise: 59900, image: "/images/rooms/ac.jpeg", description: "An air-conditioned room for your stay at The Grand Hotel Chaman." },
-  { type: "NON_AC", title: "Non-AC Room", slug: "non-ac", priceInPaise: 49900, image: "/images/rooms/unavailable.svg", description: "A room without air conditioning for your stay at The Grand Hotel Chaman." }
+  { type: "AC", title: "AC Room", slug: "ac", image: "/images/rooms/ac.jpeg", description: "An air-conditioned room for your stay at The Grand Hotel Chaman." },
+  { type: "NON_AC", title: "Non-AC Room", slug: "non-ac", image: "/images/rooms/unavailable.svg", description: "A room without air conditioning for your stay at The Grand Hotel Chaman." }
 ]
 export const SERVICES = [
   ["restaurant", "Restaurant", "Send an enquiry for dining or a group meal.", "unavailable.svg"],

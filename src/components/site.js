@@ -1,3 +1,5 @@
+import { ARRIVAL, DEPARTURE } from "@/config/hotel-policy"
+import { AddService, RetryServices } from "./service-cart"
 import { HotelImage } from "./hotel-image"
 import { FooterReservations } from "./footer-reservations"
 import Link from "next/link"
@@ -47,7 +49,7 @@ export function RoomCards({ categories = ROOM_CATEGORIES }) {
     {categories.map(room => <article className="listing-card" key={room.type}>
       <Photo src={room.image} alt={room.type === "AC" ? "Air-conditioned hotel room with double bed" : "Non-AC room photograph unavailable"} position={room.type === "AC" ? "center 55%" : undefined} />
       <div className="card-body">
-        <div className="card-heading"><h3>{room.title}</h3><span className="rate"><strong>{currency(room.priceInPaise)}</strong> / night</span></div>
+        <div className="card-heading"><h3>{room.title}</h3><span className="rate">{room.priceInPaise ? <><strong>{currency(room.priceInPaise)}</strong> / night</> : "Check rates for your dates"}</span></div>
         <p>{room.description}</p>
         <div className="feature-row">{room.type === "AC" ? <><Snowflake size={17} /> Air conditioning</> : <><BedDouble size={17} /> Non-air-conditioned</>}
           <span>· {room.capacity ? "Up to " + room.capacity + " guests" : "Capacity varies by room"}</span></div>
@@ -56,14 +58,18 @@ export function RoomCards({ categories = ROOM_CATEGORIES }) {
     </article>)}
   </div>
 }
-export function ServicesGrid({ list }) {
-  if (!list?.length) return <p className="empty" role="status">Service details are currently unavailable.</p>
+export function ServicesGrid({ list, cart = false }) {
+  if (!list) return <div className="stack" role="alert"><p>We could not load the service catalogue. Please try again.</p><RetryServices /></div>
+  if (!list.length) return <p className="empty" role="status">Hotel services are currently being updated. Please contact us for enquiries.</p>
   return <div className="service-grid">
     {list.map(service => <article className="listing-card" key={service.slug}>
-      <Photo src={service.images[0] || "/images/services/unavailable.svg"} alt={service.images[0]?.endsWith(".svg") ? "Service photograph unavailable" : "Event space at The Grand Hotel Chaman"} size="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" />
+      <Photo src={service.images[0] || "/images/services/unavailable.svg"} alt={!service.images[0] || service.images[0].endsWith(".svg") ? "Service photograph unavailable" : service.name + " at The Grand Hotel Chaman"} size="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" />
       <div className="card-body">
         <h3>{service.name}</h3><p>{service.description}</p>
-        <Link className="text-link" href={"/services/" + service.slug}>View Service <ArrowRight size={16} /></Link>
+        <p>{service.priceInPaise ? currency(service.priceInPaise) : "Contact for Pricing"}</p>
+        <div className="actions"><Link className="text-link" href={"/services/" + service.slug}>View Details <ArrowRight size={16} /></Link>
+          <Link className="button outline" href={"/services/" + service.slug + "#enquire"}>Enquire Now</Link>
+          {cart && <AddService slug={service.slug} />}</div>
       </div>
     </article>)}
   </div>
@@ -82,8 +88,8 @@ export function ContactDetails({ settings }) {
     [Phone, "Phone", settings.contactNumber, settings.contactNumber && "tel:" + settings.contactNumber],
     [Mail, "Email", settings.contactEmail, settings.contactEmail && "mailto:" + settings.contactEmail],
     [MessageCircle, "WhatsApp", settings.whatsappNumber, settings.whatsappNumber && "https://wa.me/" + settings.whatsappNumber.replace(/\D/g, "")],
-    [Clock3, "Check-in", settings.checkInTime],
-    [CalendarDays, "Check-out", settings.checkOutTime]
+    [Clock3, "Check-in", ARRIVAL + " IST"],
+    [CalendarDays, "Check-out", DEPARTURE + " IST"]
   ]
   return <div className="contact-items">
     {contacts.filter(([, , value]) => value).map(([Icon, label, value, href]) => <div key={label}><Icon size={21} /><div><strong>{label}</strong>{href ? <a href={href}>{value}</a> : <p>{value}</p>}</div></div>)}

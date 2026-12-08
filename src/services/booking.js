@@ -1,3 +1,5 @@
+import { HOTEL_POLICY } from "../config/hotel-policy.js"
+import { isolatedInventory, physicalRoomScope } from "../config/inventory.js"
 import { Booking, CategoryBookingRequest, HotelSettings, Notification, Payment, Room, ROOM_TYPES, PAYMENT_METHODS } from "../models/index.js"
 import { calendarDate, check, fields, hash, hotelToday, integer, objectId, option, price, reference, stay, string } from "../lib/validation.js"
 
@@ -7,8 +9,8 @@ const expired = { $expr: { $lte: ["$holdExpiresAt", "$$NOW"] } }
 const unexpired = { $expr: { $gt: ["$holdExpiresAt", "$$NOW"] } }
 const holdStates = ["ALLOCATING", "PENDING_PAYMENT"]
 const releasable = ["CANCELLED", "EXPIRED", "REQUIRES_REVIEW"]
-export const inventoryScope = () => process.env.NODE_ENV === "production" ? { isDemo: { $ne: true }, isProvisional: { $ne: true } } : {}
-export const bookableRooms = () => ({ ...inventoryScope(), isActive: true, operationalStatus: "ACTIVE" })
+export const inventoryScope = () => ({ archivedAt: null, ...(isolatedInventory() ? {} : physicalRoomScope) })
+export const bookableRooms = () => ({ ...inventoryScope(), ...(isolatedInventory() ? {} : { isDemo: { $ne: true }, isProvisional: { $ne: true } }), isActive: true, operationalStatus: "ACTIVE" })
 export const hasBookingConfirmation = status => ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT"].includes(status)
 export const bookingHistoryScope = () => ({
   $nor: [{ requestedRoomType: { $exists: true }, bookingStatus: "EXPIRED", allocationAcceptedAt: { $exists: false }, createdNotice: { $ne: true } }]
@@ -55,14 +57,14 @@ export async function availability(input) {
   const dates = stay(input)
   const filter = { ...bookableRooms(), capacity: { $gte: dates.numberOfGuests } }
   if (input.roomType) filter.roomType = option(input.roomType, ROOM_TYPES, "room category")
-  const candidates = await Room.find(filter).sort({ priceInPaise: 1, roomNumber: 1 }).limit(100).lean()
+  const candidates = await Room.find(filter).select("_id allocations").lean()
   await Promise.all(candidates.map(reconcileRoom))
   const [rooms, settings] = await Promise.all([
     Room.find({ ...filter, _id: { $in: candidates.map(room => room._id) }, allocations: { $not: { $elemMatch: overlappingAllocation(dates) } } })
       .sort({ priceInPaise: 1, roomNumber: 1 }).lean(),
     HotelSettings.findOne({ singleton: "hotel" }).lean()
   ])
-  return rooms.map(room => ({ ...roomCard(room), ...price(dates.numberOfNights, room.priceInPaise, settings?.taxBasisPoints), numberOfNights: dates.numberOfNights }))
+  return rooms.map(room => ({ ...roomCard(room), roomNumber: String(room.roomNumber), ...price(dates.numberOfNights, room.priceInPaise, settings?.taxBasisPoints), numberOfNights: dates.numberOfNights }))
 }
 
 export async function syncCounterPayment(booking) {
@@ -113,7 +115,7 @@ export async function refreshBooking(booking) {
   return booking
 }
 
-export async function allocateDraft(booking, afterAllocation) {
+export async function allocateDraft(booking, afterAllocation, expectedTotal) {
   if (booking.bookingStatus !== "ALLOCATING") return refreshBooking(booking)
   const room = await Room.findById(booking.roomId).lean()
   if (room) await reconcileRoom(room)
@@ -123,6 +125,9 @@ export async function allocateDraft(booking, afterAllocation) {
   const result = await Room.updateOne({
     ...bookableRooms(), _id: roomId, capacity: { $gte: numberOfGuests },
     ...((current.requestedRoomType || current.roomPriceSnapshot.roomType) ? { roomType: current.requestedRoomType || current.roomPriceSnapshot.roomType } : {}),
+    ...(expectedTotal === undefined ? {} : { priceInPaise: current.roomPriceSnapshot.priceInPaise, ...(isolatedInventory() ? { roomNumber: current.roomPriceSnapshot.roomNumber } : {
+      $expr: { $and: [physicalRoomScope.$expr, { $eq: [{ $toString: "$roomNumber" }, current.roomPriceSnapshot.roomNumber] }] }
+    }) }),
     allocations: { $not: { $elemMatch: overlappingAllocation(current) } }
   }, { $push: { allocations: { bookingId, checkInDate, checkOutDate, numberOfGuests } } })
   const owner = result.modifiedCount === 1 || await Room.exists({ _id: roomId, "allocations.bookingId": bookingId })
@@ -141,13 +146,20 @@ export async function allocateDraft(booking, afterAllocation) {
 }
 
 export async function createBooking(account, input, afterAllocation, category) {
-  fields(input, ["roomId", "checkInDate", "checkOutDate", "numberOfGuests", "paymentMethod", "idempotencyKey"])
+  fields(input, ["roomId", "checkInDate", "checkOutDate", "numberOfGuests", "paymentMethod", "idempotencyKey", "roomType", "roomNumber", "expectedTotalAmountInPaise"])
+  const requestedType = input.roomType === undefined ? undefined : option(input.roomType, ROOM_TYPES, "room category")
+  const selectedNumber = input.roomNumber === undefined ? undefined : string(input.roomNumber, "room number", 1, 32)
+  const expectedTotal = input.expectedTotalAmountInPaise === undefined ? undefined :
+    integer(input.expectedTotalAmountInPaise, "displayed total", 1, Number.MAX_SAFE_INTEGER)
+  check(requestedType === undefined || expectedTotal !== undefined, "Review the displayed total before booking.")
   const roomId = objectId(input.roomId)
   const paymentMethod = option(input.paymentMethod, PAYMENT_METHODS, "payment method")
   const idempotencyKey = string(input.idempotencyKey, "idempotency key", 16, 80)
   const numberOfGuests = Number(input.numberOfGuests)
   const fingerprintParts = [roomId, input.checkInDate, input.checkOutDate, numberOfGuests, paymentMethod]
   if (category) fingerprintParts.push(category.roomType, category.maxTotal)
+  if (requestedType !== undefined || expectedTotal !== undefined) fingerprintParts.push(requestedType, expectedTotal)
+  if (selectedNumber !== undefined) fingerprintParts.push(selectedNumber)
   const requestFingerprint = hash(JSON.stringify(fingerprintParts))
   const key = { guestId: account._id, idempotencyKey }
   let booking = await Booking.findOne(key).lean()
@@ -155,18 +167,24 @@ export async function createBooking(account, input, afterAllocation, category) {
     const dates = stay(input)
     // Category candidates must reach a terminal draft before another room can be tried.
     const room = await Room.findOne({ ...(category ? {} : bookableRooms()), _id: roomId }).lean()
-    check(room, "Room is unavailable.", 409)
+    check(room, "This room is unavailable. Select another available room.", 409, "ROOM_UNAVAILABLE")
+    check(!requestedType || room.roomType === requestedType, "This room is outside the selected category. Select another available room.", 409, "ROOM_UNAVAILABLE")
+    check(!selectedNumber || String(room.roomNumber) === selectedNumber, "The room number changed. Select an available room again.", 409, "ROOM_UNAVAILABLE")
     if (!category) check(room.capacity >= dates.numberOfGuests, "The room cannot accommodate that guest count.")
     const settings = await HotelSettings.findOne({ singleton: "hotel" }).lean()
     const { taxInPaise, totalAmountInPaise } = price(dates.numberOfNights, room.priceInPaise, settings?.taxBasisPoints)
     check(!category || totalAmountInPaise <= category.maxTotal, "The displayed rate changed. Review the current total and try again.", 409, "PRICE_CHANGED")
+    check(expectedTotal === undefined || totalAmountInPaise === expectedTotal,
+      "The displayed rate changed. Review the current total and try again.", 409, "PRICE_CHANGED")
     const { title, roomNumber, priceInPaise, isProvisional } = room
     try {
       const created = await Booking.create({
-        ...key, ...dates, roomId, bookingReference: reference("CH"), guestName: account.fullName,
+        ...key, ...dates, roomId, bookingReference: reference("CH"), guestName: account.fullName, guestMobile: account.phone,
         roomPriceSnapshot: { title, roomNumber, roomType: room.roomType, priceInPaise, isProvisional }, taxInPaise, totalAmountInPaise, paymentMethod,
+        stayPolicy: { checkInTime: HOTEL_POLICY.checkInTime, checkOutTime: HOTEL_POLICY.checkOutTime,
+          timeZone: HOTEL_POLICY.timeZone, utcOffset: HOTEL_POLICY.utcOffset },
         requestFingerprint, holdExpiresAt: new Date(Date.now() + draftMilliseconds),
-        ...(category ? { requestedRoomType: category.roomType } : {})
+        ...((category || requestedType) ? { requestedRoomType: category?.roomType || requestedType } : {})
       })
       booking = created.toObject()
     } catch (error) {
@@ -176,8 +194,8 @@ export async function createBooking(account, input, afterAllocation, category) {
     }
   }
   check(booking.requestFingerprint === requestFingerprint, "This booking key was used for another selection.", 409)
-  booking = await allocateDraft(booking, afterAllocation)
-  check(booking.bookingStatus !== "EXPIRED", "This booking hold expired or the room was reserved. Search again.", 409,
+  booking = await allocateDraft(booking, afterAllocation, expectedTotal)
+  check(booking.bookingStatus !== "EXPIRED", "This room is no longer available at the selected rate. Review availability and select a room again.", 409,
     booking.allocationAcceptedAt || booking.createdNotice ? "HOLD_EXPIRED" : "ROOM_ALLOCATION_LOST")
   return booking
 }
@@ -224,10 +242,10 @@ export async function findBooking(id, guestId) {
 }
 
 export function publicBooking(booking) {
-  const { _id, bookingReference, guestName, roomId, checkInDate, checkOutDate, numberOfGuests, numberOfNights,
+  const { _id, bookingReference, guestName, roomId, requestedRoomType, stayPolicy, checkInDate, checkOutDate, numberOfGuests, numberOfNights,
     roomPriceSnapshot, taxInPaise, totalAmountInPaise, currency, bookingStatus, paymentStatus, paymentMethod,
     holdExpiresAt, cancellationReason, paidAt, createdAt, updatedAt } = booking
-  return { _id, bookingReference, guestName, roomId, checkInDate, checkOutDate, numberOfGuests, numberOfNights,
+  return { _id, bookingReference, guestName, roomId, requestedRoomType, stayPolicy, checkInDate, checkOutDate, numberOfGuests, numberOfNights,
     roomPriceSnapshot, taxInPaise, totalAmountInPaise, currency, bookingStatus, paymentStatus, paymentMethod,
     holdExpiresAt, cancellationReason, paidAt, createdAt, updatedAt }
 }
@@ -243,7 +261,7 @@ export async function transitionBooking(booking, action, reason, guest = false) 
     const settings = await HotelSettings.findOne({ singleton: "hotel" }).lean()
     if (guest) {
       check(settings?.allowGuestCancellation, "Online cancellation is unavailable. Contact the hotel.", 409)
-      const localCheckIn = new Date(booking.checkInDate.toISOString().slice(0, 10) + "T" + (settings.checkInTime || "00:00") + ":00+05:30")
+      const localCheckIn = new Date(booking.checkInDate.toISOString().slice(0, 10) + "T" + (booking.stayPolicy?.checkInTime || HOTEL_POLICY.checkInTime) + ":00" + (booking.stayPolicy?.utcOffset || HOTEL_POLICY.utcOffset))
       check(+localCheckIn - Date.now() >= (settings.cancellationLeadHours ?? 0) * 3600000, "The cancellation deadline has passed.", 409)
     }
     check(booking.checkInDate >= today, "The stay has already started.", 409)
@@ -259,11 +277,17 @@ export async function transitionBooking(booking, action, reason, guest = false) 
   return refreshBooking(updated)
 }
 
+export function issuedReceipt(booking, date) {
+  if (!booking.stayPolicy?.checkInTime || booking.receiptNumber) return {}
+  return { receiptNumber: "RC-" + booking.bookingReference, receiptIssuedAt: date }
+}
+
 export async function recordCounterPayment(booking, adminId) {
   check(booking.paymentMethod === "PAY_AT_COUNTER", "Only counter payments can be recorded manually.", 409)
+  const paidAt = new Date()
   const updated = await Booking.findOneAndUpdate({
     _id: booking._id, paymentMethod: "PAY_AT_COUNTER", bookingStatus: { $in: ["CONFIRMED", "CHECKED_IN"] }, paymentStatus: "UNPAID"
-  }, { $set: { paymentStatus: "PAID", paidAt: new Date(), recordedBy: adminId } }, { returnDocument: "after" }).lean()
+  }, { $set: { paymentStatus: "PAID", paidAt, recordedBy: adminId, ...issuedReceipt(booking, paidAt) } }, { returnDocument: "after" }).lean()
   if (updated) return refreshBooking(updated)
   const fresh = await Booking.findById(booking._id).lean()
   if (fresh?.paymentStatus === "PAID") {

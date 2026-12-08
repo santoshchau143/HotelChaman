@@ -1,12 +1,14 @@
 import { body, endpoint, ok } from "@/lib/http"
 import { fields } from "@/lib/validation"
+import { adminBookingRecords } from "@/services/admin"
 import { sessionAccount } from "@/services/auth"
 import { findBooking, publicBooking, recordCounterPayment, recordCounterRefund, transitionBooking } from "@/services/booking"
 
 export const runtime = "nodejs"
 export const GET = endpoint(async (request, { id }) => {
   await sessionAccount(request, "admin")
-  return ok(publicBooking(await findBooking(id)))
+  const [details] = await adminBookingRecords([await findBooking(id)])
+  return ok(details)
 })
 export const PATCH = endpoint(async (request, { id }) => {
   const admin = await sessionAccount(request, "admin")

@@ -35,7 +35,7 @@ const roomFields = {
   roomNumber: named(32), roomType: choice(ROOM_TYPES), title: named(), description: named(3000),
   priceInPaise: number(1, 100000000), capacity: number(1, 100),
   amenities: [String], images: [String], operationalStatus: choice(ROOM_OPERATION, "ACTIVE"),
-  isActive: active, isDemo: { type: Boolean, default: false }, isProvisional: { type: Boolean, default: false }
+  isActive: active, archivedAt: Date, isDemo: { type: Boolean, default: false }, isProvisional: { type: Boolean, default: false }
 }
 export const Room = indexed("Room", { ...roomFields, allocations: [allocation] }, [
   [{ roomNumber: 1 }, unique], [{ roomType: 1, isActive: 1, operationalStatus: 1, capacity: 1 }, {}]
@@ -47,12 +47,14 @@ export const PAYMENT_METHODS = ["PAY_AT_COUNTER", "RAZORPAY"]
 const reference = () => named(40)
 export const Booking = indexed("Booking", {
   bookingReference: reference(), guestId: ref("Guest"), roomId: ref("Room"),
-  guestName: named(), checkInDate: { type: Date, required: true }, checkOutDate: { type: Date, required: true },
+  guestName: named(), guestMobile: { ...phone, required: false, select: false }, checkInDate: { type: Date, required: true }, checkOutDate: { type: Date, required: true },
   numberOfGuests: number(1, 100), numberOfNights: number(1, 30),
   roomPriceSnapshot: { title: named(), roomNumber: named(32), roomType: { type: String, enum: ROOM_TYPES }, priceInPaise: number(1), isProvisional: Boolean },
   taxInPaise: number(), totalAmountInPaise: number(1), currency: choice(["INR"], "INR"),
   bookingStatus: choice(BOOKING_STATES, "ALLOCATING"),
   paymentStatus: choice(PAYMENT_STATES, "UNPAID"), paymentMethod: choice(PAYMENT_METHODS),
+  stayPolicy: { checkInTime: String, checkOutTime: String, timeZone: String, utcOffset: String },
+  receiptNumber: String, receiptIssuedAt: Date,
   holdExpiresAt: Date, cancellationReason: String, idempotencyKey: named(80), requestFingerprint: named(150),
   requestedRoomType: { type: String, enum: ROOM_TYPES }, allocationAcceptedAt: Date,
   orderId: String, orderLeaseUntil: Date, orderLeaseToken: String, paidAt: Date, recordedBy: ref("Admin", false),
@@ -82,12 +84,12 @@ export const Payment = indexed("Payment", {
 ])
 
 export const Service = indexed("Service", {
-  slug: named(80), name: named(), description: named(3000), images: [String], isActive: active, displayOrder: number()
+  slug: named(80), name: named(), description: named(3000), images: [String], priceInPaise: { ...number(1), required: false }, isActive: active, displayOrder: number()
 }, [[{ slug: 1 }, unique], [{ isActive: 1, displayOrder: 1 }, {}]])
 export const ENQUIRY_STATES = ["NEW", "CONTACTED", "IN_PROGRESS", "RESOLVED", "CLOSED"]
 export const Enquiry = indexed("Enquiry", {
   enquiryReference: reference(), guestId: ref("Guest", false), serviceId: ref("Service"),
-  fullName: named(), phone, eventDate: Date, numberOfGuests: { ...number(1, 100000), required: false },
+  fullName: named(), phone, eventDate: Date, eventTime: String, specialInstructions: String, numberOfGuests: { ...number(1, 100000), required: false },
   message: named(2500), status: choice(ENQUIRY_STATES, "NEW"), adminNotes: String, requestKey: named(80), requestFingerprint: named(120)
 }, [[{ enquiryReference: 1 }, unique], [{ requestKey: 1 }, unique], [{ serviceId: 1, status: 1, createdAt: -1 }, {}]])
 export const OTPChallenge = indexed("OTPChallenge", {

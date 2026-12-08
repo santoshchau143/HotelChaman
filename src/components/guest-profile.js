@@ -1,4 +1,5 @@
 "use client"
+import { bookingArrival, bookingDeparture } from "@/config/hotel-policy"
 import Link from "next/link"
 import { Download } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -30,8 +31,8 @@ function Bookings({ items }) {
     <h3>{booking.bookingReference}</h3>
     <Definition rows={[
       ["Room number", booking.roomPriceSnapshot.roomNumber],
-      ["Room category", statusText(booking.roomPriceSnapshot.roomType) || booking.roomPriceSnapshot.title],
-      ["Check-in", shortDate(booking.checkInDate)], ["Check-out", shortDate(booking.checkOutDate)],
+      ["Room category", statusText(booking.roomPriceSnapshot.roomType || booking.requestedRoomType) || booking.roomPriceSnapshot.title],
+      ["Check-in", bookingArrival(shortDate(booking.checkInDate), booking.stayPolicy)], ["Check-out", bookingDeparture(shortDate(booking.checkOutDate), booking.stayPolicy)],
       ["Nights", booking.numberOfNights], ["Guests", booking.numberOfGuests],
       ["Total", currency(booking.totalAmountInPaise)],
       ["Booking status", <Status key="booking-status" value={booking.bookingStatus} />],
@@ -70,6 +71,8 @@ function Enquiries({ items }) {
     <Definition rows={[
       ["Enquiry reference", enquiry.reference], ["Enquiry date", shortDate(enquiry.date)],
       ...(enquiry.eventDate ? [["Event date", shortDate(enquiry.eventDate)]] : []),
+      ...(enquiry.eventTime ? [["Event time", enquiry.eventTime + " IST"]] : []),
+      ...(enquiry.numberOfGuests ? [["Guests", enquiry.numberOfGuests]] : []),
       ["Status", <Status key="enquiry-status" value={enquiry.status} />]
     ]} />
   </article>)}</div>
